@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#173d2c" />
+  <meta name="description" content="UP-only farmer market intelligence and mandi advisory demo." />
+  <title>KrishiSahay UP — Mandi intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#overview" aria-label="KrishiSahay home">
+        <span class="brand-mark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3C9.7 3 3 9.7 3 18s6.7 15 15 15 15-6.7 15-15S26.3 3 18 3Z" fill="currentColor"/><path d="M18 27V13m0 7c-4.8 0-7-2.4-7-6 4.5 0 7 2 7 6Zm0-2c0-4.4 2.5-7 7-7 0 4.4-2.5 7-7 7Z" fill="none" stroke="#f6f5ec" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="brand-copy"><strong>KrishiSahay</strong><small>UP MANDI INTELLIGENCE</small></span>
+      </a>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="nav-list">
+        <a class="nav-link active" href="#overview" data-view="overview"><span class="nav-icon">◫</span>Overview</a>
+        <a class="nav-link" href="#advisory" data-view="advisory"><span class="nav-icon">◉</span>Live advisory</a>
+        <a class="nav-link" href="#distress" data-view="distress"><span class="nav-icon">▦</span>Distress alerts <span class="nav-count">4</span></a>
+        <a class="nav-link" href="#freshness" data-view="freshness"><span class="nav-icon">◷</span>Data freshness</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="pilot-card"><span class="pilot-dot"></span><div><strong>UP pilot</strong><small>Central &amp; Eastern belt</small></div></div>
+        <div class="profile"><span class="avatar">MP</span><div><strong>Mandi Parishad</strong><small>Demo console</small></div><span class="profile-more">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3C9.7 3 3 9.7 3 18s6.7 15 15 15 15-6.7 15-15S26.3 3 18 3Z" fill="currentColor"/><path d="M18 27V13m0 7c-4.8 0-7-2.4-7-6 4.5 0 7 2 7 6Zm0-2c0-4.4 2.5-7 7-7 0 4.4-2.5 7-7 7Z" fill="none" stroke="#f6f5ec" stroke-width="1.8" stroke-linecap="round"/></svg></span><strong>KrishiSahay</strong></div>
+        <div class="crumb"><span>UP Operations</span><span class="crumb-sep">/</span><strong id="crumbTitle">Overview</strong></div>
+        <div class="topbar-actions"><span class="data-badge"><i></i> Demo dataset</span><button class="icon-button" title="Notifications" aria-label="Notifications">♧<b></b></button><span class="top-avatar">MP</span></div>
+      </header>
+
+      <div class="page-wrap">
+        <section id="overview" class="hero reveal">
+          <div class="hero-image" role="img" aria-label="Farmer looking across a potato field in Uttar Pradesh"></div>
+          <canvas id="particles" aria-hidden="true"></canvas>
+          <div class="hero-content">
+            <div class="hero-eyebrow"><span class="eyebrow-line"></span> UTTAR PRADESH · CENTRAL &amp; EASTERN BELT</div>
+            <h1>Better decisions<br />start <em>closer to home.</em></h1>
+            <p>See what farmers are asking, where prices are under pressure, and how fresh your mandi data is.</p>
+            <button class="hero-cta" data-jump="advisory">Run a farmer advisory <span>↗</span></button>
+          </div>
+          <div class="hero-caption"><span class="live-pulse"></span> Pilot workspace <span class="caption-divider">·</span> 5 UP districts</div>
+        </section>
+
+        <section class="stat-grid reveal" aria-label="UP pilot summary">
+          <article class="stat-card"><div class="stat-top"><span>Mandis monitored</span><span class="stat-icon green">⌖</span></div><strong>20</strong><small><i class="mini-dot green-dot"></i> Across Central &amp; Eastern UP</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Fresh price records</span><span class="stat-icon blue">◷</span></div><strong>86<span class="stat-unit">%</span></strong><small><i class="mini-dot green-dot"></i> 17 of 20 mandis within 48h</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Distress alerts</span><span class="stat-icon orange">⌁</span></div><strong>04</strong><small><i class="mini-dot orange-dot"></i> 2 high-priority districts</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Farmer queries</span><span class="stat-icon violet">◉</span></div><strong>128</strong><small><i class="mini-dot green-dot"></i> Anonymized demo activity</small></article>
+        </section>
+
+        <section class="section-heading reveal"><div><div class="section-kicker">FIELD SIGNALS</div><h2>What needs attention</h2><p>Signals from the UP pilot area, in one place.</p></div><div class="updated-label"><span class="tiny-clock">◷</span> Sample snapshot · 2 Dec 2026</div></section>
+
+        <section class="overview-grid reveal">
+          <article class="panel trend-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">ARRIVAL-BASED ESTIMATE</div><h3>Market direction</h3></div><button class="select-like" id="trendCropBtn" aria-label="Selected crop: Potato">Potato <span>⌄</span></button></div>
+            <div class="trend-summary"><div><strong class="trend-status">Slightly softening</strong><span class="trend-sub">Next 7 days · illustrative demo signal</span></div><div class="trend-change">−2.4% <span>est.</span></div></div>
+            <div class="chart-area"><div class="chart-y"><span>₹740</span><span>₹700</span><span>₹660</span><span>₹620</span></div><svg class="trend-chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Illustrative modal-price and arrivals trend"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#73a982" stop-opacity=".22"/><stop offset="1" stop-color="#73a982" stop-opacity="0"/></linearGradient></defs><path class="chart-fill" d="M0,42 C48,30 50,68 100,58 S160,54 200,72 S255,52 300,79 S360,75 400,96 S455,82 500,112 S555,104 600,122 L600,170 L0,170Z"/><path class="chart-line" d="M0,42 C48,30 50,68 100,58 S160,54 200,72 S255,52 300,79 S360,75 400,96 S455,82 500,112 S555,104 600,122"/><path class="arrival-line" d="M0,132 C60,122 70,138 120,122 S180,133 230,113 S280,123 330,105 S380,112 430,96 S500,104 540,84 S570,94 600,75"/><circle cx="600" cy="122" r="5" class="chart-point"/></svg></div>
+            <div class="chart-legend"><span><i class="legend-price"></i> Modal price</span><span><i class="legend-arrival"></i> Arrivals (index)</span><span class="chart-footnote">Estimate, not a guarantee</span></div>
+          </article>
+          <article class="panel alerts-panel" id="attentionPanel">
+            <div class="panel-heading"><div><div class="panel-kicker">NEEDS A LOOK</div><h3>Distress alerts</h3></div><a href="#distress" class="text-link" data-view="distress">View all <span>↗</span></a></div>
+            <div class="alert-list" id="topAlerts"></div>
+            <button class="outline-button full-button" data-jump="distress">Open UP alert console</button>
+          </article>
+        </section>
+
+        <section id="advisory" class="section-heading section-gap reveal"><div><div class="section-kicker">FARMER SIMULATOR</div><h2>Test a voice-first advisory</h2><p>Try a sample query and see how every rupee is worked out.</p></div><div class="demo-only"><span>DEMO</span> No call is placed</div></section>
+        <section class="advisory-layout reveal">
+          <article class="panel query-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">NEW QUERY</div><h3>Tell us about the harvest</h3></div><span class="step-count">01 <i>/</i> 03</span></div>
+            <div class="query-callout"><span class="mic-icon">◖</span><div><strong>Try a voice-style question</strong><small>Speak naturally, or choose a sample below.</small></div><button class="mic-button" id="voiceBtn" title="Use microphone" aria-label="Use microphone">●</button></div>
+            <label class="field-label" for="queryText">Farmer’s words</label>
+            <textarea id="queryText" rows="3" placeholder="e.g. Hamare paas 40 quintal aloo hai Barabanki mein..."></textarea>
+            <div class="sample-row"><button class="sample-chip selected" data-sample="potato">Aloo · Barabanki</button><button class="sample-chip" data-sample="wheat">Gehu · Lucknow</button><button class="sample-chip" data-sample="onion">Pyaaz · Kannauj</button></div>
+            <div class="form-grid">
+              <label><span class="field-label">Crop</span><select id="crop"><option value="potato">Potato · Aloo</option><option value="wheat">Wheat · Gehu</option><option value="paddy">Paddy · Dhaan</option><option value="mustard">Mustard · Sarson</option><option value="onion">Onion · Pyaaz</option></select></label>
+              <label><span class="field-label">Quantity</span><div class="input-suffix"><input id="qty" type="number" min="1" max="200" value="40" /><span>quintal</span></div></label>
+              <label><span class="field-label">District</span><select id="district"><option>Barabanki</option><option>Lucknow</option><option>Kannauj</option><option>Varanasi</option><option>Prayagraj</option></select></label>
+              <label><span class="field-label">Storage &amp; transport</span><div class="toggle-stack"><div class="toggle-row"><label class="toggle"><input id="coldStorage" type="checkbox" /><span></span></label><span>Cold storage available</span></div><div class="toggle-row"><label class="toggle"><input id="ownVehicle" type="checkbox" /><span></span></label><span>Own tractor / vehicle</span></div></div></label>
+            </div>
+            <button class="primary-button" id="runQuery">Generate advisory <span>↗</span></button>
+            <p class="query-note">Calculations use the sample UP dataset shown in this demo. Not a live market quote.</p>
+          </article>
+          <article class="panel result-panel" id="resultPanel" aria-live="polite">
+            <div class="result-topline"><div><div class="panel-kicker">ADVISORY PREVIEW</div><h3 id="resultTitle">Aloo · 40 quintal</h3><p id="resultLocation">Barabanki, Uttar Pradesh</p></div><span class="result-ready"><i></i> Ready</span></div>
+            <div class="advisory-callout"><div class="callout-label">SUGGESTED NEXT STEP</div><div class="recommendation" id="recommendation">Sell soon at Dubagga</div><p id="recommendationText">The sample arrival signal is softening. Compare take-home before choosing where to sell.</p><button id="speakBtn" class="speak-link">◖ Listen to the summary</button></div>
+            <div class="comparison-head"><div><strong>Nearby mandi comparison</strong><small>Ranked by estimated take-home</small></div><span>Within 60 km</span></div>
+            <div class="mandi-table-wrap"><table class="mandi-table"><thead><tr><th>Mandi</th><th>Distance</th><th>Modal rate</th><th>Est. transport</th><th>Est. net</th><th>Report date</th></tr></thead><tbody id="mandiRows"></tbody></table></div>
+            <div class="math-note"><span>i</span><p><strong>Net estimate</strong> = modal rate × quantity − estimated transport − mandi fee/loading − spoilage. Transport is shown for every mandi. Values are illustrative and not a guaranteed sale price.</p></div>
+            <div class="guardrail-note" id="guardrailNote"><span class="guardrail-icon">✓</span><p><strong>Non-MSP crop</strong><br />Central MSP does not apply to potato. See nearby registered storage options in the UP pilot area.</p><a href="#">Storage options</a></div>
+          </article>
+        </section>
+
+        <section id="distress" class="section-heading section-gap reveal"><div><div class="section-kicker">UP MANDI PARISHAD</div><h2>District distress signals</h2><p>Illustrative price floors help prioritize a closer look.</p></div><button class="outline-button" id="exportCsv">↓ Export summary</button></section>
+        <section class="distress-layout reveal">
+          <article class="panel map-panel"><div class="panel-heading"><div><div class="panel-kicker">CENTRAL &amp; EASTERN UP</div><h3>Alert activity by district</h3></div><div class="map-legend"><span><i class="legend-low"></i> Low</span><span><i class="legend-med"></i> Medium</span><span><i class="legend-high"></i> High</span></div></div><div class="district-grid" id="districtGrid" aria-label="District alert intensity"></div><div class="map-foot"><span><i class="mini-dot orange-dot"></i> 4 signals below sample cost floor</span><span>Click a district to filter alerts</span></div></article>
+          <article class="panel alert-detail"><div class="panel-heading"><div><div class="panel-kicker">ALERT QUEUE</div><h3>Review signals</h3></div><select id="alertFilter" class="select-like"><option value="All">All districts</option><option>Barabanki</option><option>Lucknow</option><option>Kannauj</option><option>Varanasi</option><option>Prayagraj</option></select></div><div id="alertQueue" class="queue-list"></div></article>
+        </section>
+
+        <section id="freshness" class="section-heading section-gap reveal"><div><div class="section-kicker">SOURCE HEALTH</div><h2>Know when data is stale</h2><p>Advisories always show the source reporting date.</p></div><button class="outline-button" id="syncButton">⟳ Run demo sync</button></section>
+        <section class="freshness-layout reveal">
+          <article class="panel freshness-overview"><div class="freshness-score"><div class="score-ring"><strong id="freshPercent">86%</strong><small>fresh</small></div><div><div class="panel-kicker">UP PRICE DATA</div><h3>17 of 20 mandis reporting within 48 hours</h3><p id="lastSync">Last sample sync · 2 Dec 2026, 1:00 PM IST</p></div></div><div class="freshness-bar"><span style="width:86%"></span></div><div class="freshness-key"><span><i class="fresh"></i> Fresh <strong>17</strong></span><span><i class="stale"></i> Needs refresh <strong>3</strong></span></div></article>
+          <article class="panel source-panel"><div class="panel-heading"><div><div class="panel-kicker">INGESTION SOURCES</div><h3>UP mandi feeds</h3></div><span class="status-pill"><i></i> Demo mode</span></div><div class="source-row"><span class="source-symbol">A</span><div><strong>Agmarknet / data.gov.in</strong><small>Modal price · arrivals · reporting date</small></div><span class="source-state">Sample data</span></div><div class="source-row"><span class="source-symbol up-symbol">UP</span><div><strong>UP e-Mandi</strong><small>District market context</small></div><span class="source-state">Not connected</span></div><div class="source-row"><span class="source-symbol gov-symbol">₹</span><div><strong>UP e-Kharid &amp; CACP</strong><small>Procurement windows · official MSP table</small></div><span class="source-state">Not connected</span></div></article>
+        </section>
+        <footer class="footer"><div><span class="footer-mark">✳</span> <strong>KrishiSahay</strong> <span class="footer-muted">Built for farmers across Uttar Pradesh.</span></div><div class="footer-right">DEMO DATA · NOT A LIVE GOVERNMENT SERVICE <span>·</span> DEC 2026</div></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

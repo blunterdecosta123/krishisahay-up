@@ -66,11 +66,14 @@ def concise_hindi_reply(advisory: dict[str, Any]) -> str:
 
 
 def twiml_say(message: str, *, record_action: str | None = None) -> str:
+    # Twilio's default `man` voice is English.  Pick a voice that explicitly
+    # supports the Hindi locale so callers do not receive an English fallback.
+    voice = 'Google.hi-IN-Standard-A'
     safe = escape(message)
     if record_action:
         action = escape(record_action, quote=True)
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
-                f"<Say language=\"hi-IN\">{safe}</Say>"
+                f"<Say language=\"hi-IN\" voice=\"{voice}\">{safe}</Say>"
                 f"<Record action=\"{action}\" method=\"POST\" maxLength=\"30\" timeout=\"5\" finishOnKey=\"#\" playBeep=\"true\" trim=\"trim-silence\"/>"
                 "</Response>")
-    return f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Say language=\"hi-IN\">{safe}</Say></Response>"
+    return f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Say language=\"hi-IN\" voice=\"{voice}\">{safe}</Say></Response>"

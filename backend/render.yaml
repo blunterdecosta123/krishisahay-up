@@ -18,6 +18,8 @@ services:
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
         sync: false
+      - key: MARKET_DATA_STORE
+        value: redis
       - key: PUBLIC_BASE_URL
         sync: false
       - key: TWILIO_ACCOUNT_SID

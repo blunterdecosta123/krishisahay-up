@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import ssl
 import sqlite3
+import hashlib
+import json
 from datetime import datetime, time, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,7 @@ DISTRICT_CANONICAL = {
     "barabanki": "Barabanki", "lucknow": "Lucknow", "kannauj": "Kannauj",
     "kannuj": "Kannauj", "varanasi": "Varanasi", "prayagraj": "Prayagraj",
 }
+PILOT_DISTRICTS = frozenset(DISTRICT_CANONICAL.values())
 FIELD_ALIASES = {
     "state": ("state",), "district": ("district",), "market": ("market", "mandi"),
     "commodity": ("commodity", "crop"), "variety": ("variety",), "grade": ("grade",),
@@ -43,6 +46,178 @@ FIELD_ALIASES = {
 def database_path() -> Path:
     configured = os.getenv("MARKET_DB_PATH")
     return Path(configured) if configured else Path(__file__).resolve().parent / "data" / "market.db"
+
+
+REDIS_PREFIX = "krishisahay:market:v1"
+
+
+def _use_redis_store() -> bool:
+    """Use durable Upstash storage in hosted deployments; SQLite remains useful locally."""
+    configured = os.getenv("MARKET_DATA_STORE", "auto").strip().casefold()
+    if configured == "redis":
+        return True
+    if configured == "sqlite":
+        return False
+    return bool(os.getenv("UPSTASH_REDIS_REST_URL", "").strip() and os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip())
+
+
+def _redis_settings() -> tuple[str, str]:
+    url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+    token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    if not url or not token:
+        raise RuntimeError("Upstash Redis market-data storage is not configured")
+    return url, token
+
+
+def _redis_commands(commands: list[list[str]]) -> list[Any]:
+    """Execute one or more Redis REST commands without exposing connection details."""
+    url, token = _redis_settings()
+    if not commands:
+        return []
+    endpoint = url if len(commands) == 1 else f"{url}/pipeline"
+    payload: Any = commands[0] if len(commands) == 1 else commands
+    request = Request(
+        endpoint,
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=20, context=ssl.create_default_context(cafile=certifi.where())) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, OSError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Redis market-data request failed ({type(exc).__name__})") from None
+    replies = body if isinstance(body, list) else [body]
+    results: list[Any] = []
+    for reply in replies:
+        if not isinstance(reply, dict) or reply.get("error"):
+            raise RuntimeError("Redis market-data storage rejected a request")
+        results.append(reply.get("result"))
+    return results
+
+
+def _redis_key(*parts: str) -> str:
+    return ":".join((REDIS_PREFIX, *parts))
+
+
+def _record_identity(record: dict[str, Any]) -> str:
+    identity = "|".join(str(record[field]) for field in ("district", "market", "commodity", "variety", "grade", "arrival_date"))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+def _record_score(arrival_date: str) -> int:
+    return datetime.fromisoformat(arrival_date).date().toordinal()
+
+
+def _redis_rows(record_ids: list[str]) -> list[dict[str, Any]]:
+    if not record_ids:
+        return []
+    raw = _redis_commands([["MGET", *[_redis_key("record", item) for item in record_ids]]])[0]
+    if not isinstance(raw, list):
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        try:
+            parsed = json.loads(item)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            rows.append(parsed)
+    return rows
+
+
+def _store_redis_records(records: list[dict[str, Any]]) -> None:
+    """Persist canonical official observations and query indexes in bounded pipelines."""
+    for offset in range(0, len(records), 100):
+        commands: list[list[str]] = []
+        for record in records[offset:offset + 100]:
+            record_id = _record_identity(record)
+            score = str(_record_score(record["arrival_date"]))
+            crop = record["crop_key"]
+            district = record["district"].casefold()
+            commands.extend((
+                ["SET", _redis_key("record", record_id), json.dumps(record, separators=(",", ":"))],
+                ["ZADD", _redis_key("crop", crop), score, record_id],
+                ["ZADD", _redis_key("crop-district", crop, district), score, record_id],
+                ["SADD", _redis_key("records"), record_id],
+                ["SADD", _redis_key("markets"), f"{record['district']}\u001f{record['market']}"],
+            ))
+        _redis_commands(commands)
+
+
+def _redis_price_rows(crop_key: str, district: str, *, limit: int) -> list[dict[str, Any]]:
+    canonical = DISTRICT_CANONICAL.get(district.casefold(), district)
+    record_ids = _redis_commands([[
+        "ZREVRANGE", _redis_key("crop-district", crop_key, canonical.casefold()), "0", "499",
+    ]])[0]
+    latest: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row in _redis_rows(record_ids if isinstance(record_ids, list) else []):
+        key = (str(row.get("market", "")), str(row.get("variety", "")), str(row.get("grade", "")))
+        if key in latest:
+            continue
+        arrival_date = str(row["arrival_date"])
+        latest[key] = {
+            "district": canonical, "market": row["market"], "commodity": row["commodity"],
+            "variety": row.get("variety", ""), "grade": row.get("grade", ""), "reported_on": arrival_date,
+            "freshness": "fresh" if (datetime.now(IST) - datetime.combine(datetime.fromisoformat(arrival_date).date(), time.min, IST)).total_seconds() <= 48 * 3600 else "stale",
+            "min_price_inr_per_quintal": row["min_price"], "max_price_inr_per_quintal": row["max_price"],
+            "modal_price_inr_per_quintal": row["modal_price"], "arrival_tonnes": row.get("arrival_tonnes"),
+            "source": row["source"], "price_kind": "official_daily_market_observation",
+        }
+        if len(latest) >= limit:
+            break
+    return list(latest.values())
+
+
+def _sync_agmarknet_redis(*, fetcher=None) -> dict[str, Any]:
+    """Import official records directly into shared Upstash storage for web and workers."""
+    api_key = os.getenv("DATA_GOV_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("DATA_GOV_API_KEY is not configured")
+    resource_id = os.getenv("DATA_GOV_RESOURCE_ID", RESOURCE_ID).strip()
+    started = datetime.now(timezone.utc).isoformat()
+    seen = saved = offset = 0
+    try:
+        for pilot_district in sorted(PILOT_DISTRICTS):
+            offset = 0
+            while offset < 20_000:
+                params = urlencode({"api-key": api_key, "format": "json", "limit": 1000, "offset": offset, "filters[state]": "Uttar Pradesh", "filters[district]": pilot_district})
+                request = Request(f"{API_ROOT}/{resource_id}?{params}", headers={"User-Agent": "KrishiSahay-UP/1.0"})
+                response_context = urlopen(request, timeout=25, context=ssl.create_default_context(cafile=certifi.where())) if fetcher is None else fetcher(request, timeout=25)
+                with response_context as response:
+                    body = json.loads(response.read())
+                if not isinstance(body, dict) or not isinstance(body.get("records"), list):
+                    message = str(body.get("message", "Unexpected data.gov.in response")) if isinstance(body, dict) else "Unexpected data.gov.in response"
+                    raise RuntimeError(message[:240])
+                source_rows = body["records"]
+                seen += len(source_rows)
+                records: list[dict[str, Any]] = []
+                for source_row in source_rows:
+                    record = normalize_record(source_row)
+                    if record is not None:
+                        record.update(source="data.gov.in/AGMARKNET", imported_at=datetime.now(timezone.utc).isoformat())
+                        records.append(record)
+                _store_redis_records(records)
+                saved += len(records)
+                if len(source_rows) < 1000:
+                    break
+                offset += len(source_rows)
+        if seen == 0:
+            raise RuntimeError("The official feed returned no records")
+        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "finished_at": datetime.now(timezone.utc).isoformat()}
+        _redis_commands([["SET", _redis_key("last-sync"), json.dumps({**result, "started_at": started, "message": "Import completed"}, separators=(",", ":"))]])
+        return result
+    except Exception as exc:
+        message = str(exc)[:240] if isinstance(exc, RuntimeError) else (f"data.gov.in returned HTTP {exc.code}" if isinstance(exc, HTTPError) else f"Import failed ({type(exc).__name__})")
+        message = message.replace(api_key, "[redacted]")
+        failure = {"status": "error", "records_seen": seen, "records_saved": saved, "finished_at": datetime.now(timezone.utc).isoformat(), "started_at": started, "message": message}
+        try:
+            _redis_commands([["SET", _redis_key("last-sync"), json.dumps(failure, separators=(",", ":"))]])
+        except RuntimeError:
+            pass
+        raise RuntimeError(message) from None
 
 
 def _connect() -> sqlite3.Connection:
@@ -93,6 +268,9 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
     arrival_date = str(_field(row, "arrival_date") or "").strip()
     if not district or not market or not arrival_date:
         raise ValueError("Required location or arrival date is missing")
+    district = DISTRICT_CANONICAL.get(district.casefold(), district)
+    if district not in PILOT_DISTRICTS:
+        return None
     # data.gov.in timestamps are normally DD/MM/YYYY; normalize to ISO for storage.
     for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
         try:
@@ -118,7 +296,7 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
     if arrival_tonnes is not None and arrival_tonnes < 0:
         raise ValueError("Arrival tonnage cannot be negative")
     return {
-        "state": "Uttar Pradesh", "district": DISTRICT_CANONICAL.get(district.casefold(), district), "market": market,
+        "state": "Uttar Pradesh", "district": district, "market": market,
         "commodity": commodity, "crop_key": crop_key,
         "variety": str(_field(row, "variety") or "").strip(),
         "grade": str(_field(row, "grade") or "").strip(), "arrival_date": arrival_date,
@@ -128,6 +306,8 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
 
 def latest_market_prices(crop_key: str, district: str, *, limit: int = 20) -> list[dict[str, Any]]:
     """Return current official observations only for a selected UP pilot district."""
+    if _use_redis_store():
+        return _redis_price_rows(crop_key, district, limit=limit)
     canonical = DISTRICT_CANONICAL.get(district.casefold(), district)
     conn = _connect()
     try:
@@ -174,6 +354,17 @@ def latest_pilot_market_prices(crop_key: str, *, limit: int = 100) -> list[dict[
 
 def market_price_history(crop_key: str, *, days: int = 30) -> list[dict[str, Any]]:
     """Return imported official UP observations for measured historical signals."""
+    if _use_redis_store():
+        earliest = (datetime.now(IST).date().toordinal() - int(days))
+        record_ids = _redis_commands([[
+            "ZRANGEBYSCORE", _redis_key("crop", crop_key), str(earliest), "+inf",
+        ]])[0]
+        rows = _redis_rows(record_ids if isinstance(record_ids, list) else [])
+        return [{
+            "district": row["district"], "market": row["market"], "commodity": row["commodity"],
+            "arrival_date": row["arrival_date"], "modal_price": row["modal_price"],
+            "arrival_tonnes": row.get("arrival_tonnes"), "source": row["source"],
+        } for row in rows]
     conn = _connect()
     try:
         rows = conn.execute(
@@ -188,6 +379,8 @@ def market_price_history(crop_key: str, *, days: int = 30) -> list[dict[str, Any
 
 
 def sync_agmarknet(*, fetcher=None) -> dict[str, Any]:
+    if _use_redis_store():
+        return _sync_agmarknet_redis(fetcher=fetcher)
     api_key = os.getenv("DATA_GOV_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("DATA_GOV_API_KEY is not configured")
@@ -252,6 +445,30 @@ def sync_agmarknet(*, fetcher=None) -> dict[str, Any]:
 
 
 def sync_status() -> dict[str, Any]:
+    if _use_redis_store():
+        crop_keys = sorted(set(CROP_ALIASES.values()))
+        fresh_cutoff = str(datetime.now(IST).date().toordinal() - 1)
+        commands = [["SCARD", _redis_key("records")], ["SCARD", _redis_key("markets")], ["GET", _redis_key("last-sync")]]
+        commands.extend([["ZCOUNT", _redis_key("crop", crop), fresh_cutoff, "+inf"] for crop in crop_keys])
+        values = _redis_commands(commands)
+        count = int(values[0] or 0)
+        market_count = int(values[1] or 0)
+        fresh = sum(int(value or 0) for value in values[3:])
+        last = None
+        if isinstance(values[2], str):
+            try:
+                parsed = json.loads(values[2])
+                last = parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                last = None
+        return {
+            "configured": bool(os.getenv("DATA_GOV_API_KEY")), "resource_id": os.getenv("DATA_GOV_RESOURCE_ID", RESOURCE_ID),
+            "storage": "upstash_redis", "stored_up_records": count, "stored_up_markets": market_count,
+            "fresh_up_records": fresh, "stale_up_records": max(0, count - fresh),
+            "fresh_percent": round(fresh / count * 100, 1) if count else None, "last_sync": last,
+            "advisory_ready": bool(count),
+            "note": "Official Agmarknet observations are stored in shared Upstash Redis. Freshness is measured from arrival_date.",
+        }
     conn = _connect()
     try:
         count = conn.execute("SELECT COUNT(*) FROM mandi_prices").fetchone()[0]

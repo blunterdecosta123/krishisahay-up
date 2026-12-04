@@ -1,31 +1,62 @@
 # KrishiSahay UP
 
-UP-only browser prototype for the KrishiSahay farmer market advisory and Mandi Parishad console.
+An Uttar Pradesh farmer advisory and Mandi Parishad pilot. Farmer recommendations, prices, charts, freshness indicators, and alerts are derived from imported official reports or shown as unavailable. The app does not fill gaps with fabricated market data.
 
 ## Run locally
 
-Serve `dist/` as a static site. For example:
+Serve `dist/` as a static site:
 
 ```sh
 python3 -m http.server 4173 --directory dist
 ```
 
-Then open `http://localhost:4173`.
+Install the backend dependencies and start the API from `backend/`:
 
-## Working in this prototype
+```sh
+pip install -r requirements.txt
+uvicorn main:app --env-file .env --host 127.0.0.1 --port 8000
+```
 
-- Farmer query simulator for potato, wheat, paddy, mustard, and onion in five UP districts.
-- Nearby mandi ranking with load-tier transport, handling, optional own vehicle, and cold-storage assumptions.
-- MSP and non-MSP branches. MSP rate and procurement window are deliberately not fabricated; they require a verified live official table.
-- UP district alert queue and CSV export.
-- Data freshness status with exact reporting dates and an explicit stale label.
-- Demo sync control, optional browser speech recognition, and spoken summary playback where supported.
-- Scroll reveal and low-motion hero particle treatment, with reduced-motion support.
+The backend reads secrets from `backend/.env`; use `.env.example` as a template. Never put provider keys in `dist/` or commit `.env`.
 
-## Data boundary
+## Connected features
 
-All prices, arrivals, cost floors, trend signals, and counts in the prototype are illustrative sample records. They are not live Agmarknet, UP e-Mandi, e-Kharid, or CACP data. The sync control updates a demo timestamp only. No IVR, WhatsApp, voice API, backend, model service, or government feed is connected yet.
+- Farmer query simulator for potato, wheat, paddy, mustard, and onion in the five pilot districts.
+- Sarvam realtime speech transcription through a backend proxy. Farmers review the transcript before generating an advisory.
+- Sarvam Bulbul text-to-speech endpoint for a short Hindi response audio clip; keys remain server-side.
+- Short-lived Redis session APIs for IVR and WhatsApp slot collection. They store only advisory slots and conversation step, never phone numbers, raw audio, or transcripts.
+- Agmarknet/data.gov.in UP price import, SQLite archive, source reporting dates, and freshness status.
+- Official mandi price comparisons routed from the selected district or optional device location. Only routes verified within the selected radius are included.
+- Historical price movement from imported observations. This is not a forecast. Arrival tonnage is used only if the feed supplies it.
+- Dated, linked central MSP references and published UP paddy policy links. Live procurement center availability and farmer eligibility are not connected.
+- District distress signals comparing imported MSP crop observations with the applicable central MSP. Cost-floor and demand-volume alerts are unavailable because verified district cost and farmer activity data are not integrated.
+- UP Mandi Parishad console with alert filtering and CSV export from the current verified alert feed.
 
-## Next integration stage
+## Data limits
 
-Add a FastAPI service and persistence layer, then connect verified UP Agmarknet/e-Mandi data, official CACP MSP and UP e-Kharid dates, cold-storage registry, and Bhashini/Sarvam/telecom credentials. Keep financial recommendations deterministic and use language services only for speech/slot extraction and narration.
+No illustrative prices, arrivals, trends, distress counts, mandi counts, or farmer-query totals are substituted. A price comparison is not a live buyer quote. A net proceeds amount is not produced because verified local fees, spoilage costs, and an operator-approved transport rate card are not configured. The current MVP can show the official gross value and verified route distance only.
+
+Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use district-center proxies. OSRM routing uses OpenStreetMap road data. Device coordinates are sent for the current route request and are not saved by this app.
+
+## Market data API
+
+- `GET /api/v1/market/status` reports configured feed and archived-record freshness.
+- `GET /api/v1/market/history?commodity=potato` returns imported daily history and measured week-over-week movement (no forecast).
+- `GET /api/v1/mandis/compare?crop=potato&qty=10&district=Barabanki&radius_km=60` returns verified routes and official reports.
+- `GET /api/v1/govt/distress` returns signals supported by imported reports and official MSP references.
+- `POST /api/v1/advisory/query` returns the full deterministic farmer advisory.
+- `POST /api/v1/sync/agmarknet` imports UP Agmarknet observations and requires `X-Sync-Token`.
+- `POST /api/v1/voice/synthesize` returns Sarvam-generated WAV response audio.
+- `POST`, `GET`, and `PATCH /api/v1/sessions` manage privacy-limited Redis session state; `GET /api/v1/sessions/status` reports configuration only.
+
+Configure `DATA_GOV_API_KEY` and a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable feed imports. The importer validates UP state, pilot crops, price ranges, and reporting dates before storing records in SQLite. Set `MARKET_DB_PATH` to a persistent disk path in a hosted deployment.
+
+## Voice and external channels
+
+The browser microphone uses Sarvam Saaras realtime ASR via `ws://`/`wss://` at `/ws/voice`. Add `SARVAM_API_KEY` to the backend environment and set `ALLOWED_ORIGINS` to the exact frontend origins. The secret never reaches browser code.
+
+Feature-phone IVR is ready at `POST /webhooks/twilio/voice/incoming` and `/webhooks/twilio/voice/recording`: a Twilio caller records a short query, the backend fetches it only in memory, transcribes it through Sarvam, and returns an honest Hindi TwiML response. Set `PUBLIC_BASE_URL`, `TWILIO_ACCOUNT_SID`, and `TWILIO_AUTH_TOKEN`, then configure the public HTTPS incoming-call webhook in Twilio. Requests are signature-verified.
+
+WhatsApp text and short voice-note intake are ready at `GET`/`POST /webhooks/whatsapp`. Meta verifies the GET handshake; POST requests require `X-Hub-Signature-256`. The backend downloads a voice note only in memory, transcribes it with Sarvam, and replies with the advisory as a WhatsApp text message. Configure `META_APP_SECRET`, `META_WHATSAPP_VERIFY_TOKEN`, `META_WHATSAPP_ACCESS_TOKEN`, and `META_WHATSAPP_PHONE_NUMBER_ID`, then register the deployed HTTPS URL in Meta. Native WhatsApp calling needs separate Meta Business Calling API access and a business approval; it is not substituted with a simulated call.
+
+The architecture also calls for PostGIS, arrival-based forecasting, verified district cost floors, scheme retrieval, and scheduled background sync. Those services/data are not configured here; the current build reports missing data instead of simulating these capabilities. A hosted daily sync must write to a shared persistent database rather than the local SQLite file used by this MVP.

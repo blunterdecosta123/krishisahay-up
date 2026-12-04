@@ -1,0 +1,244 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import market_data
+import session_store
+from advisory import AdvisoryRequest, build_advisory
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = json.dumps(body).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self):
+        return self.body
+
+
+class MarketDataTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_env = {key: os.environ.get(key) for key in ("MARKET_DB_PATH", "DATA_GOV_API_KEY", "DATA_GOV_RESOURCE_ID")}
+        os.environ["MARKET_DB_PATH"] = str(Path(self.temp.name) / "market.sqlite")
+        os.environ["DATA_GOV_API_KEY"] = "test-secret"
+        os.environ["DATA_GOV_RESOURCE_ID"] = market_data.RESOURCE_ID
+
+    def tearDown(self):
+        for key, value in self.old_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.temp.cleanup()
+
+    def test_normalizes_up_records_and_drops_out_of_scope_rows(self):
+        row = {"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Variety": "Local", "Grade": "FAQ", "Arrival_Date": "02/12/2026", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650", "Arrival_Tonnes": "15.5"}
+        normalized = market_data.normalize_record(row)
+        self.assertEqual(normalized["crop_key"], "potato")
+        self.assertEqual(normalized["arrival_date"], "2026-12-02")
+        self.assertEqual(normalized["arrival_tonnes"], 15.5)
+        self.assertIsNone(market_data.normalize_record({**row, "State": "Bihar"}))
+        self.assertIsNone(market_data.normalize_record({**row, "Commodity": "Tomato"}))
+
+    def test_sync_filters_up_and_persists_validated_rows(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2026", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650"}]
+        requested = []
+
+        def fetcher(request, timeout):
+            requested.append((request.full_url, timeout))
+            return FakeResponse({"records": rows})
+
+        result = market_data.sync_agmarknet(fetcher=fetcher)
+        self.assertEqual(result["records_saved"], 1)
+        self.assertEqual(market_data.sync_status()["stored_up_records"], 1)
+        query = parse_qs(urlparse(requested[0][0]).query)
+        self.assertEqual(query["filters[state]"], ["Uttar Pradesh"])
+        self.assertNotIn("test-secret", json.dumps(market_data.sync_status()))
+
+    def test_http_error_is_sanitized_before_being_stored(self):
+        from urllib.error import HTTPError
+        def fetcher(request, timeout):
+            raise HTTPError(request.full_url, 403, "Forbidden", {}, None)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+            market_data.sync_agmarknet(fetcher=fetcher)
+        status = json.dumps(market_data.sync_status())
+        self.assertNotIn("test-secret", status)
+
+    def test_rejects_inconsistent_price_range(self):
+        row = {"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2026", "Min_Price": "800", "Max_Price": "500", "Modal_Price": "650"}
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            market_data.normalize_record(row)
+
+    def test_advisory_includes_only_matching_district_official_observations(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Kannuj", "Market": "Kannauj APMC", "Commodity": "Potato", "Arrival_Date": "03/12/2026", "Min_Price": "400", "Max_Price": "700", "Modal_Price": "550"}]
+        market_data.sync_agmarknet(fetcher=lambda _request, timeout: FakeResponse({"records": rows}))
+        request = AdvisoryRequest(crop="potato", qty_quintals=10, district="Kannauj")
+        from unittest.mock import patch
+        with patch("advisory.road_route_coordinates_km", return_value=0):
+            advisory = build_advisory(request)
+        self.assertEqual(len(advisory["official_market_prices"]), 1)
+        self.assertEqual(advisory["official_market_prices"][0]["district"], "Kannauj")
+        self.assertEqual(advisory["official_market_prices"][0]["modal_price_inr_per_quintal"], 550)
+        self.assertEqual(len(advisory["official_price_comparisons"]), 1)
+        comparison = advisory["official_price_comparisons"][0]
+        self.assertEqual(comparison["market"], "Kannauj APMC")
+        self.assertEqual(comparison["road_distance_km"], 0)
+        self.assertIn("approximate bhuvan mandi pin", comparison["distance_basis"].lower())
+        self.assertNotIn("estimated_net_inr", comparison)
+        self.assertEqual(comparison["gross_revenue_inr"], 5500)
+        self.assertIn("Configure transport", comparison["estimate_basis"])
+        self.assertEqual(market_data.latest_market_prices("potato", "Barabanki"), [])
+
+    def test_pilot_comparison_includes_official_rows_across_pilot_districts(self):
+        rows = [
+            {"State": "Uttar Pradesh", "District": district, "Market": f"{district} APMC", "Commodity": "Wheat", "Arrival_Date": "03/12/2026", "Min_Price": "2000", "Max_Price": "2600", "Modal_Price": str(price)}
+            for district, price in (("Barabanki", 2400), ("Lucknow", 2500))
+        ]
+        market_data.sync_agmarknet(fetcher=lambda _request, timeout: FakeResponse({"records": rows}))
+        from unittest.mock import patch
+        with patch("advisory.road_route_coordinates_km", side_effect=lambda origin, dest: 0 if origin == dest else 35.5):
+            advisory = build_advisory(AdvisoryRequest(crop="wheat", qty_quintals=20, district="Barabanki"))
+        comparisons = advisory["official_price_comparisons"]
+        self.assertEqual({row["district"] for row in comparisons}, {"Barabanki", "Lucknow"})
+        self.assertEqual(comparisons[0]["district"], "Lucknow")
+        self.assertEqual(comparisons[0]["road_distance_km"], 35.5)
+        self.assertIn("Official gross only", comparisons[0]["estimate_basis"])
+
+    def test_unavailable_route_does_not_fabricate_net_proceeds(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Safdarganj APMC", "Commodity": "Potato", "Arrival_Date": "03/12/2026", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650"}]
+        market_data.sync_agmarknet(fetcher=lambda _request, timeout: FakeResponse({"records": rows}))
+        from unittest.mock import patch
+        with patch("advisory.road_route_coordinates_km", return_value=None):
+            advisory = build_advisory(AdvisoryRequest(crop="potato", qty_quintals=10, district="Barabanki"))
+        self.assertEqual(advisory["official_price_comparisons"], [])
+        self.assertIsNone(advisory["best_mandi"])
+        self.assertEqual(advisory["recommendation"]["action"], "data_unavailable")
+
+    def test_farmer_coordinates_route_to_curated_mandi_pin(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Safdarganj APMC", "Commodity": "Potato", "Arrival_Date": "03/12/2026", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650"}]
+        market_data.sync_agmarknet(fetcher=lambda _request, timeout: FakeResponse({"records": rows}))
+        from unittest.mock import patch
+        with patch("advisory.road_route_coordinates_km", return_value=13.2) as route:
+            advisory = build_advisory(AdvisoryRequest(crop="potato", qty_quintals=10, district="Barabanki", origin_latitude=26.9, origin_longitude=81.35))
+        comparison = advisory["official_price_comparisons"][0]
+        self.assertEqual(comparison["road_distance_km"], 13.2)
+        self.assertIn("Bhuvan mandi pin", comparison["distance_basis"])
+        self.assertEqual(route.call_args.args[0], (81.35, 26.9))
+        self.assertEqual(route.call_args.args[1], (81.353691, 26.905432))
+        self.assertIn("used for this request only", advisory["official_comparison_basis"]["origin"])
+
+    def test_farmer_coordinates_must_be_paired(self):
+        with self.assertRaisesRegex(ValueError, "must be provided together"):
+            AdvisoryRequest(crop="wheat", qty_quintals=3, district="Barabanki", origin_latitude=26.9)
+
+    def test_msp_guardrail_returns_official_current_and_announced_rates(self):
+        wheat = build_advisory(AdvisoryRequest(crop="wheat", qty_quintals=3, district="Barabanki"))["msp"]
+        self.assertTrue(wheat["central_msp_eligible"])
+        self.assertEqual(wheat["current"]["marketing_season"], "RMS 2026-27")
+        self.assertEqual(wheat["current"]["rate_inr_per_quintal"], 2585)
+        self.assertEqual(wheat["upcoming"]["marketing_season"], "RMS 2027-28")
+        self.assertEqual(wheat["upcoming"]["rate_inr_per_quintal"], 2610)
+        self.assertIn("not a guaranteed sale offer", wheat["procurement_status"])
+        self.assertTrue(wheat["current"]["source_url"].startswith("https://www.pib.gov.in/"))
+
+    def test_paddy_msp_includes_common_default_and_grade_a_rate(self):
+        paddy = build_advisory(AdvisoryRequest(crop="paddy", qty_quintals=3, district="Barabanki"))["msp"]
+        self.assertEqual(paddy["current"]["rate_inr_per_quintal"], 2441)
+        self.assertEqual(paddy["alternate_grade"]["rate_inr_per_quintal"], 2461)
+        self.assertEqual(paddy["current"]["marketing_season"], "KMS 2026-27")
+
+    def test_non_msp_crop_does_not_receive_a_central_rate(self):
+        msp = build_advisory(AdvisoryRequest(crop="potato", qty_quintals=3, district="Barabanki"))["msp"]
+        self.assertFalse(msp["central_msp_eligible"])
+        self.assertIsNone(msp["current"])
+        self.assertIsNone(msp["upcoming"])
+
+    def test_paddy_advisory_includes_dated_up_procurement_policy_not_live_claims(self):
+        procurement = build_advisory(AdvisoryRequest(crop="paddy", qty_quintals=3, district="Varanasi"))["procurement"]
+        self.assertTrue(procurement["program_available"])
+        self.assertEqual(procurement["season"], "KMS 2026-27")
+        self.assertEqual(procurement["reported_centres"], 5047)
+        self.assertEqual(procurement["reported_on"], "2026-11-05")
+        self.assertEqual(procurement["regional_windows"][0]["end"], "2027-02-15")
+        self.assertEqual(procurement["regional_windows"][1]["end"], "2027-02-28")
+        self.assertIn("not available in this prototype", procurement["district_center_status"])
+        self.assertTrue(procurement["registration_url"].startswith("https://emandi.up.gov.in/"))
+
+    def test_no_unverified_procurement_window_is_claimed_for_other_crops(self):
+        procurement = build_advisory(AdvisoryRequest(crop="mustard", qty_quintals=3, district="Kannauj"))["procurement"]
+        self.assertFalse(procurement["program_available"])
+        self.assertEqual(procurement["regional_windows"], [])
+        self.assertIsNone(procurement["reported_centres"])
+
+    def test_market_history_endpoint_returns_only_imported_observations(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        rows = [
+            {"arrival_date": "2026-12-01", "modal_price": 1200, "arrival_tonnes": None},
+            {"arrival_date": "2026-12-02", "modal_price": 1300, "arrival_tonnes": 4.0},
+        ]
+        with patch("main.market_price_history", return_value=rows):
+            response = TestClient(main.app).get("/api/v1/market/history?commodity=potato")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["series"], [
+            {"reported_on": "2026-12-01", "modal_price_inr_per_quintal": 1200},
+            {"reported_on": "2026-12-02", "modal_price_inr_per_quintal": 1300},
+        ])
+        self.assertFalse(response.json()["forecast_available"])
+        self.assertEqual(TestClient(main.app).get("/api/v1/market/history?commodity=tomato").status_code, 422)
+
+    def test_distress_endpoint_only_flags_imported_prices_below_official_msp(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        rows = [
+            {"district": "Barabanki", "market": "Verified Wheat Mandi", "modal_price_inr_per_quintal": 2000,
+             "reported_on": "2026-12-02", "freshness": "fresh", "source": "Agmarknet"},
+        ]
+        with patch("main.latest_market_prices", side_effect=lambda crop, district: rows if crop == "wheat" else []):
+            response = TestClient(main.app).get("/api/v1/govt/distress?district=Barabanki")
+        self.assertEqual(response.status_code, 200)
+        alerts = response.json()["alerts"]
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["market"], "Verified Wheat Mandi")
+        self.assertEqual(alerts[0]["reference_floor_inr_per_quintal"], 2585)
+        self.assertEqual(alerts[0]["source"], "Agmarknet")
+
+    def test_session_store_never_accepts_raw_transcripts(self):
+        from fastapi.testclient import TestClient
+        import main
+        response = TestClient(main.app).post("/api/v1/sessions", json={"slots": {"transcript": "private voice text"}})
+        self.assertEqual(response.status_code, 422)
+
+    def test_session_store_returns_safe_unconfigured_status(self):
+        previous_url = os.environ.pop("UPSTASH_REDIS_REST_URL", None)
+        previous_token = os.environ.pop("UPSTASH_REDIS_REST_TOKEN", None)
+        try:
+            status = session_store.session_store_status()
+            self.assertFalse(status["configured"])
+            self.assertNotIn("token", status.get("reason", "").lower())
+        finally:
+            if previous_url is not None:
+                os.environ["UPSTASH_REDIS_REST_URL"] = previous_url
+            if previous_token is not None:
+                os.environ["UPSTASH_REDIS_REST_TOKEN"] = previous_token
+
+    def test_voice_synthesis_does_not_call_provider_when_text_is_invalid(self):
+        from fastapi.testclient import TestClient
+        import main
+        response = TestClient(main.app).post("/api/v1/voice/synthesize", json={"text": ""})
+        self.assertEqual(response.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,148 +1,62 @@
-const mandiData = {
-  potato: [
-    {name:'Dubagga, Lucknow', district:'Lucknow', distance:32, rate:710, arrival:'2 Dec', arrivals:184},
-    {name:'Barabanki Mandi', district:'Barabanki', distance:4, rate:520, arrival:'2 Dec', arrivals:236},
-    {name:'Kannauj Mandi', district:'Kannauj', distance:48, rate:680, arrival:'1 Dec', arrivals:162},
-    {name:'Varanasi Mandi', district:'Varanasi', distance:58, rate:640, arrival:'2 Dec', arrivals:194},
-    {name:'Prayagraj Mandi', district:'Prayagraj', distance:60, rate:665, arrival:'30 Nov', arrivals:210}
-  ],
-  wheat: [
-    {name:'Barabanki Mandi', district:'Barabanki', distance:4, rate:2480, arrival:'2 Dec', arrivals:122},
-    {name:'Dubagga, Lucknow', district:'Lucknow', distance:32, rate:2540, arrival:'2 Dec', arrivals:146},
-    {name:'Kannauj Mandi', district:'Kannauj', distance:48, rate:2510, arrival:'1 Dec', arrivals:134},
-    {name:'Varanasi Mandi', district:'Varanasi', distance:58, rate:2490, arrival:'2 Dec', arrivals:118},
-    {name:'Prayagraj Mandi', district:'Prayagraj', distance:60, rate:2560, arrival:'30 Nov', arrivals:151}
-  ],
-  paddy: [
-    {name:'Varanasi Mandi', district:'Varanasi', distance:8, rate:2310, arrival:'2 Dec', arrivals:172},
-    {name:'Barabanki Mandi', district:'Barabanki', distance:51, rate:2280, arrival:'2 Dec', arrivals:165},
-    {name:'Prayagraj Mandi', district:'Prayagraj', distance:55, rate:2340, arrival:'1 Dec', arrivals:141},
-    {name:'Dubagga, Lucknow', district:'Lucknow', distance:60, rate:2290, arrival:'2 Dec', arrivals:184}
-  ],
-  mustard: [
-    {name:'Kannauj Mandi', district:'Kannauj', distance:7, rate:5840, arrival:'2 Dec', arrivals:62},
-    {name:'Dubagga, Lucknow', district:'Lucknow', distance:48, rate:5790, arrival:'2 Dec', arrivals:71},
-    {name:'Barabanki Mandi', district:'Barabanki', distance:49, rate:5720, arrival:'1 Dec', arrivals:69},
-    {name:'Prayagraj Mandi', district:'Prayagraj', distance:59, rate:5880, arrival:'30 Nov', arrivals:58}
-  ],
-  onion: [
-    {name:'Kannauj Mandi', district:'Kannauj', distance:7, rate:1420, arrival:'2 Dec', arrivals:98},
-    {name:'Dubagga, Lucknow', district:'Lucknow', distance:48, rate:1530, arrival:'2 Dec', arrivals:112},
-    {name:'Barabanki Mandi', district:'Barabanki', distance:49, rate:1390, arrival:'1 Dec', arrivals:104},
-    {name:'Varanasi Mandi', district:'Varanasi', distance:57, rate:1490, arrival:'2 Dec', arrivals:91}
-  ]
-};
-
 const cropNames = {potato:'Aloo', wheat:'Gehu', paddy:'Dhaan', mustard:'Sarson', onion:'Pyaaz'};
-const perishable = new Set(['potato','onion']);
-const nonMsp = new Set(['potato','onion']);
-const trendSignals = {
-  potato:{label:'Slightly softening',direction:'falling',delta:-2.4,arrivals:'+18%'},
-  wheat:{label:'Stable',direction:'stable',delta:0.8,arrivals:'+3%'},
-  paddy:{label:'Stable',direction:'stable',delta:1.2,arrivals:'+5%'},
-  mustard:{label:'Firming',direction:'rising',delta:5.6,arrivals:'−4%'},
-  onion:{label:'Softening',direction:'falling',delta:-3.1,arrivals:'+14%'}
-};
-const alerts = [
-  {district:'Barabanki', crop:'Potato', mandi:'Barabanki Mandi', price:520, floor:590, gap:11.9, severity:'High', date:'2 Dec 2026'},
-  {district:'Kannauj', crop:'Potato', mandi:'Kannauj Mandi', price:550, floor:600, gap:8.3, severity:'High', date:'1 Dec 2026'},
-  {district:'Lucknow', crop:'Wheat', mandi:'Dubagga Mandi', price:2480, floor:2530, gap:2.0, severity:'Medium', date:'2 Dec 2026'},
-  {district:'Varanasi', crop:'Onion', mandi:'Varanasi Mandi', price:1360, floor:1450, gap:6.2, severity:'Medium', date:'2 Dec 2026'}
-];
-const districtTiles = [
-  ['Barabanki','high',1],['Lucknow','medium',1],['Kannauj','high',1],['Varanasi','medium',1],['Prayagraj','low',0]
-];
+let currentAlerts=[];
+let lastAdvisory=null;
 let toastTimer;
 
 function inr(value){return '₹'+Math.round(value).toLocaleString('en-IN');}
-function transportCost(qty, km, ownVehicle){
-  if(ownVehicle) return Math.round(150 + km * 8);
-  if(qty <= 10) return Math.round(350 + km * 14);
-  if(qty <= 25) return Math.round(750 + km * 20);
-  return Math.round(1300 + km * 32);
-}
-function estimateNet(row, qty, crop, ownVehicle){
-  const gross = row.rate * qty;
-  const transport = transportCost(qty,row.distance,ownVehicle);
-  const handling = gross * .01 + qty * 5;
-  const spoilage = perishable.has(crop) && !document.getElementById('coldStorage').checked ? gross * .012 : 0;
-  return Math.round(gross - transport - handling - spoilage);
-}
-function reportStatus(arrival){
-  const [day,month]=arrival.split(' ');
-  const recordDate=new Date(`${month} ${day}, 2026 13:00:00 GMT+0530`);
-  const snapshot=new Date('Dec 3, 2026 11:00:00 GMT+0530');
-  return (snapshot-recordDate)>48*60*60*1000?'stale':'fresh';
-}
 function showToast(message){
   const toast=document.getElementById('toast'); toast.textContent=message; toast.classList.add('show');
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove('show'),2800);
 }
-function renderTopAlerts(){
-  document.getElementById('topAlerts').innerHTML=alerts.slice(0,3).map(a=>`<div class="alert-item"><i class="severity-dot ${a.severity==='High'?'high':''}"></i><div><strong>${a.district} · ${a.crop}</strong><small>${a.mandi} · sample floor ${inr(a.floor)}/q</small></div><span class="alert-value">−${a.gap}%</span></div>`).join('');
-}
-function renderAlerts(filter='All'){
-  const list=alerts.filter(a=>filter==='All'||a.district===filter);
-  document.getElementById('alertQueue').innerHTML=list.length?list.map(a=>`<div class="queue-item"><i class="severity-dot ${a.severity==='High'?'high':''}"></i><div><strong>${a.district} · ${a.crop} <span class="severity-label">${a.severity}</span></strong><small>${a.mandi} · ${a.date} · sample floor ${inr(a.floor)}/q</small></div><span class="queue-gap">−${a.gap}%</span></div>`).join(''):'<div class="empty-state">No sample alerts for this district.</div>';
+function renderTopAlerts(){renderAlerts('All',true);}
+function renderAlerts(filter='All',top=false){
+  const list=currentAlerts.filter(a=>filter==='All'||a.district===filter);
+  const target=document.getElementById(top?'topAlerts':'alertQueue');
+  target.replaceChildren();
+  if(!list.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='No verified alerts from the currently imported UP market records.';target.appendChild(empty);return;}
+  list.slice(0,top?3:undefined).forEach(alert=>{
+    const item=document.createElement('div');item.className=top?'alert-item':'queue-item';
+    const dot=document.createElement('i');dot.className=`severity-dot ${alert.severity==='high'?'high':''}`;item.appendChild(dot);
+    const copy=document.createElement('div');const strong=document.createElement('strong');strong.textContent=`${alert.district} · ${cropNames[alert.crop]||alert.crop}`;copy.appendChild(strong);
+    const small=document.createElement('small');small.textContent=`${alert.market} · ${formatReportedAt(alert.reported_on)} · ${alert.reference_name} reference`;copy.appendChild(small);item.appendChild(copy);
+    const gap=document.createElement('span');gap.className=top?'alert-value':'queue-gap';gap.textContent=`−${alert.gap_pct}%`;item.appendChild(gap);target.appendChild(item);
+  });
 }
 function renderDistricts(){
-  document.getElementById('districtGrid').innerHTML=districtTiles.map(([name,level,count])=>`<button class="district-tile ${level}" data-district="${name}" title="Filter to ${name}"><strong>${name}</strong><small>${count} signal${count===1?'':'s'}</small></button>`).join('');
-  document.querySelectorAll('.district-tile').forEach(button=>button.addEventListener('click',()=>{const district=button.dataset.district;document.getElementById('alertFilter').value=[...document.getElementById('alertFilter').options].some(o=>o.value===district||o.text===district)?district:'All';renderAlerts(document.getElementById('alertFilter').value);document.getElementById('alertQueue').scrollIntoView({behavior:'smooth',block:'center'});}));
+  const counts=Object.fromEntries(['Barabanki','Lucknow','Kannauj','Varanasi','Prayagraj'].map(name=>[name,currentAlerts.filter(a=>a.district===name).length]));
+  const grid=document.getElementById('districtGrid');grid.replaceChildren();
+  Object.entries(counts).forEach(([name,count])=>{const button=document.createElement('button');button.className=`district-tile ${count?'high':'low'}`;button.dataset.district=name;button.title=`Filter to ${name}`;button.innerHTML=`<strong>${name}</strong><small>${count} verified alert${count===1?'':'s'}</small>`;button.addEventListener('click',()=>{document.getElementById('alertFilter').value=name;renderAlerts(name);document.getElementById('alertQueue').scrollIntoView({behavior:'smooth',block:'center'});});grid.appendChild(button);});
 }
-
 function renderAdvisory(){
-  const crop=document.getElementById('crop').value;
-  const district=document.getElementById('district').value;
-  const qtyField=document.getElementById('qty');
-  const qty=Math.max(1,Math.min(200,Number(qtyField.value)||1));
-  if(qtyField.value!==String(qty))qtyField.value=qty;
-  const own=document.getElementById('ownVehicle').checked;
-  const rows=mandiData[crop].map(row=>({...row,net:estimateNet(row,qty,crop,own),transport:transportCost(qty,row.distance,own)})).sort((a,b)=>b.net-a.net);
-  const best=rows[0];
-  const signal=trendSignals[crop];
-  const hasStorage=document.getElementById('coldStorage').checked;
-  const sell=signal.direction==='falling'||(perishable.has(crop)&&!hasStorage);
-  const hold=signal.direction==='rising'&&signal.delta>5&&(!perishable.has(crop)||hasStorage);
-  document.getElementById('resultTitle').textContent=`${cropNames[crop]} · ${qty} quintal${qty===1?'':'s'}`;
+  const crop=document.getElementById('crop').value,district=document.getElementById('district').value,qtyField=document.getElementById('qty');
+  const qty=qtyField.value?Math.max(1,Math.min(200,Number(qtyField.value)||1)):null;if(qty&&qtyField.value!==String(qty))qtyField.value=qty;
+  document.getElementById('resultTitle').textContent=qty?`${cropNames[crop]} · ${qty} quintal${qty===1?'':'s'}`:'No advisory yet';
   document.getElementById('resultLocation').textContent=`${district}, Uttar Pradesh`;
-  document.getElementById('recommendation').textContent=sell?`Sample rule: sell today at ${best.name.split(',')[0]}`:hold?'Sample rule: consider holding 4–7 days':'Compare offers at '+best.name.split(',')[0];
-  document.getElementById('recommendationText').textContent=sell?`${signal.label} arrival estimate${perishable.has(crop)&&!hasStorage?' and no cold storage selected':''}. Verify the reporting date and current offer before deciding.`:hold?`${signal.label} sample trend is above 5%. Check storage costs and the break-even point before deciding.`:'Review the sample mandi ranking and verify the latest reporting date before making a sale decision.';
-  const body=document.getElementById('mandiRows');
-  body.innerHTML=rows.slice(0,4).map((r,i)=>{const status=reportStatus(r.arrival);return `<tr><td>${r.name}${i===0?'<span class="best-pill">Best net</span>':''}</td><td>${r.distance} km</td><td>${inr(r.rate)}/q</td><td>${inr(r.transport)}</td><td>${inr(r.net)}</td><td><span class="report-date ${status}">${status==='stale'?'Stale · ':''}${r.arrival} 2026</span></td></tr>`;}).join('');
-  const note=document.getElementById('guardrailNote');
-  if(nonMsp.has(crop)){
-    note.innerHTML='<span class="guardrail-icon">✓</span><p><strong>Non-MSP crop</strong><br />Central MSP does not apply to this crop. UP storage and intervention links are not connected in this demo.</p><a href="https://upmandiparishad.upsdc.gov.in/" target="_blank" rel="noreferrer">UP Mandi Parishad</a>';
-  }else{
-    note.innerHTML='<span class="guardrail-icon">✓</span><p><strong>MSP eligible crop</strong><br />This crop is in the central MSP category. The official rate and e-Kharid window must be verified from current CACP / UP sources.</p><a href="https://fcs.up.gov.in/" target="_blank" rel="noreferrer">UP FCS portal</a>';
-  }
-  return {crop,qty,district,best,rows,signal,sell,hold};
+  if(!lastAdvisory){document.getElementById('recommendation').textContent='Generate an advisory to check official reports';document.getElementById('recommendationText').textContent='No local sample prices or forecast are substituted.';document.getElementById('officialPricePanel').hidden=true;document.getElementById('guardrailNote').hidden=true;document.getElementById('procurementNote').hidden=true;}
+  return {crop,qty,district,best:lastAdvisory?.best_mandi,rows:lastAdvisory?.ranked_mandis||[],signal:lastAdvisory?.trend};
 }
-function renderTrend(crop,toast=false){
-  const signal=trendSignals[crop];
-  const names={potato:'Potato',wheat:'Wheat',paddy:'Paddy',mustard:'Mustard',onion:'Onion'};
-  const button=document.getElementById('trendCropBtn');
+async function renderTrend(crop,toast=false){
+  const names={potato:'Potato',wheat:'Wheat',paddy:'Paddy',mustard:'Mustard',onion:'Onion'};const button=document.getElementById('trendCropBtn');
   button.dataset.crop=crop;button.setAttribute('aria-label',`Selected crop: ${names[crop]}`);button.innerHTML=`${names[crop]} <span>⌄</span>`;
-  document.querySelector('.trend-status').textContent=signal.label;
-  document.querySelector('.trend-change').innerHTML=`${signal.delta>0?'+':''}${signal.delta}% <span>est.</span>`;
-  document.querySelector('.trend-sub').textContent=`Next 7 days · arrivals ${signal.arrivals} · illustrative demo signal`;
-  const avg=mandiData[crop].reduce((sum,row)=>sum+row.rate,0)/mandiData[crop].length;
-  const labels=[1.08,1.025,.97,.915].map(mult=>`₹${Math.round(avg*mult/10)*10}`);
-  document.querySelectorAll('.chart-y span').forEach((el,i)=>el.textContent=labels[i]);
-  const falling='M0,42 C48,30 50,68 100,58 S160,54 200,72 S255,52 300,79 S360,75 400,96 S455,82 500,112 S555,104 600,122';
-  const stable='M0,82 C50,74 60,92 110,82 S165,76 220,84 S270,91 320,82 S380,75 430,83 S500,90 550,82 S580,80 600,83';
-  const rising='M0,124 C48,120 56,98 106,107 S164,105 210,86 S260,89 310,69 S365,75 410,60 S465,53 510,44 S565,52 600,31';
-  const d=signal.direction==='falling'?falling:signal.direction==='rising'?rising:stable;
-  document.querySelector('.chart-line').setAttribute('d',d);
-  document.querySelector('.chart-fill').setAttribute('d',`${d} L600,170 L0,170Z`);
-  document.querySelector('.chart-point').setAttribute('cy',signal.direction==='falling'?'122':signal.direction==='rising'?'31':'83');
-  if(toast)showToast(`${names[crop]} trend preview · illustrative demo signal`);
+  document.querySelector('.trend-status').textContent='Loading imported history…';document.querySelector('.trend-change').textContent='—';document.querySelector('.trend-sub').textContent='Historical price movement is not a forecast.';
+  document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
+  const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
+  try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend);drawPriceHistory(data.series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
+  catch(error){document.querySelector('.trend-status').textContent='Official history unavailable';if(toast)showToast('Could not load imported price history.');}
 }
-function useSample(kind){
-  const choices={potato:{crop:'potato',qty:40,district:'Barabanki',text:'Hamare paas 40 quintal aloo hai Barabanki mein, aaj bechein ya rukein?'},wheat:{crop:'wheat',qty:18,district:'Lucknow',text:'18 quintal gehu Lucknow ke paas hai, mandi aur MSP ke baare mein bataiye.'},onion:{crop:'onion',qty:12,district:'Kannauj',text:'Kannauj mein 12 quintal pyaaz hai, paas ki mandi ka bhav aur bachat batao.'}};
-  const choice=choices[kind];document.getElementById('crop').value=choice.crop;document.getElementById('qty').value=choice.qty;document.getElementById('district').value=choice.district;document.getElementById('queryText').value=choice.text;
-  document.querySelectorAll('.sample-chip').forEach(b=>b.classList.toggle('selected',b.dataset.sample===kind));renderAdvisory();
+function applyTrend(trend){
+  document.querySelector('.trend-status').textContent=trend.label;
+  document.querySelector('.trend-change').textContent=trend.delta_pct==null?'—':`${trend.delta_pct>0?'+':''}${trend.delta_pct}%`;
+  document.querySelector('.trend-sub').textContent=trend.forecast_available?'Forecast is generated from configured historical inputs.':'Imported price movement only · not a forecast';
 }
-
+function drawPriceHistory(series){
+  const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill');
+  if(series.length<2){document.querySelector('.trend-status').textContent=series.length?'One dated report':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?'A second reporting date is needed to show movement.':'No imported reports for this crop in the five-district pilot.';return;}
+  const prices=series.map(item=>Number(item.modal_price_inr_per_quintal)),low=Math.min(...prices),high=Math.max(...prices),span=Math.max(1,high-low);
+  const points=prices.map((value,index)=>`${Math.round(index*600/(prices.length-1))},${Math.round(145-(value-low)/span*120)}`);
+  const path=`M ${points.join(' L ')}`;line.setAttribute('d',path);fill.setAttribute('d',`${path} L 600,160 L 0,160 Z`);
+  document.querySelector('.chart-legend span').textContent=`${series.length} dated official reports · ${series[0].reported_on} to ${series.at(-1).reported_on}`;
+}
 function activateView(name){
   const titles={overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'};
   document.getElementById('crumbTitle').textContent=titles[name]||'Overview';
@@ -151,27 +65,187 @@ function activateView(name){
 }
 document.querySelectorAll('[data-view]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();activateView(link.dataset.view);}));
 document.querySelectorAll('[data-jump]').forEach(button=>button.addEventListener('click',()=>activateView(button.dataset.jump)));
-document.querySelectorAll('.sample-chip').forEach(button=>button.addEventListener('click',()=>useSample(button.dataset.sample)));
-['crop','district','qty','coldStorage','ownVehicle'].forEach(id=>document.getElementById(id).addEventListener('change',renderAdvisory));
-document.getElementById('runQuery').addEventListener('click',()=>{const result=renderAdvisory();showToast(`Advisory preview ready for ${result.district}. Sample prices only.`);document.getElementById('resultPanel').scrollIntoView({behavior:'smooth',block:'center'});});
-document.getElementById('alertFilter').addEventListener('change',event=>renderAlerts(event.target.value));
-document.getElementById('trendCropBtn').addEventListener('click',()=>{const crops=['potato','wheat','paddy','mustard','onion'];const current=document.getElementById('trendCropBtn').dataset.crop||'potato';renderTrend(crops[(crops.indexOf(current)+1)%crops.length],true);});
-document.getElementById('syncButton').addEventListener('click',()=>{const now=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date());document.getElementById('lastSync').textContent=`Last demo sync · ${now} IST`;showToast('Demo sync complete. Government feeds are not connected.');});
-document.getElementById('exportCsv').addEventListener('click',()=>{const rows=[['District','Crop','Mandi','Sample modal price (INR/q)','Sample cost floor (INR/q)','Gap %','Severity','Reporting date'],...alerts.map(a=>[a.district,a.crop,a.mandi,a.price,a.floor,a.gap,a.severity,a.date])];const csv=rows.map(row=>row.map(value=>`"${String(value).replaceAll('"','""')}"`).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krishisahay-up-demo-alerts.csv';a.click();URL.revokeObjectURL(url);showToast('UP demo alert summary exported.');});
-document.getElementById('speakBtn').addEventListener('click',()=>{if(!('speechSynthesis'in window)){showToast('Spoken playback is not available in this browser.');return;}const {crop,qty,district,best}=renderAdvisory();const message=`Demo advisory for ${qty} quintals of ${cropNames[crop]} near ${district}. The sample ranking shows ${best.name} with an estimated take home of ${Math.round(best.net).toLocaleString('en-IN')} rupees. Please verify the latest market report date before deciding.`;const utterance=new SpeechSynthesisUtterance(message);utterance.lang='hi-IN';window.speechSynthesis.cancel();window.speechSynthesis.speak(utterance);});
-const voiceButton=document.getElementById('voiceBtn');
-voiceButton.addEventListener('click',()=>{
-  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!Recognition){showToast('Voice capture needs a browser with speech recognition. You can type the sample query.');return;}
-  const recognition=new Recognition();recognition.lang='hi-IN';recognition.interimResults=false;recognition.maxAlternatives=1;
-  voiceButton.classList.add('listening');voiceButton.setAttribute('aria-label','Listening');
-  recognition.onresult=event=>{const transcript=event.results[0][0].transcript;document.getElementById('queryText').value=transcript;const lower=transcript.toLowerCase();if(/gehu|wheat|गेहूं/.test(lower))document.getElementById('crop').value='wheat';else if(/dhaan|paddy|धान/.test(lower))document.getElementById('crop').value='paddy';else if(/sarson|mustard|सरसों/.test(lower))document.getElementById('crop').value='mustard';else if(/pyaaz|onion|प्याज/.test(lower))document.getElementById('crop').value='onion';else if(/aloo|potato|आलू/.test(lower))document.getElementById('crop').value='potato';const qtyMatch=lower.match(/\b(\d{1,3})\s*(?:quintal|q|क्विंटल)/);if(qtyMatch)document.getElementById('qty').value=qtyMatch[1];['Barabanki','Lucknow','Kannauj','Varanasi','Prayagraj'].forEach(d=>{if(lower.includes(d.toLowerCase()))document.getElementById('district').value=d;});renderAdvisory();showToast('Voice query captured. Check the extracted fields.');};
-  recognition.onerror=event=>{const messages={'not-allowed':'Microphone access is blocked for this browser. Check its site microphone setting, or type the query.','service-not-allowed':'This browser’s speech service is unavailable. Type the query or choose a sample.','audio-capture':'No working microphone was detected. Check the selected input, or type the query.','network':'Speech recognition could not reach its speech service. Check the internet connection, or type the query.','no-speech':'No speech was detected. Try again closer to the microphone, or type the query.','aborted':'Voice capture stopped. Try again, or type the query.'};showToast(messages[event.error]||`Voice capture failed (${event.error||'unknown error'}). Type the query or choose a sample.`);};
-  recognition.onend=()=>{voiceButton.classList.remove('listening');voiceButton.setAttribute('aria-label','Use microphone');};
-  try{recognition.start();}catch(error){voiceButton.classList.remove('listening');voiceButton.setAttribute('aria-label','Use microphone');showToast('Voice capture could not start. Try again or type the query.');}
+['crop','district','qty','coldStorage','ownVehicle'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{lastAdvisory=null;renderAdvisory();if(id==='crop')renderTrend(document.getElementById('crop').value);}));
+function getApiBase(){let apiBase=(window.KRISHISAHAY_API_BASE||'').trim().replace(/\/$/,'');if(!apiBase&&['localhost','127.0.0.1'].includes(location.hostname))apiBase='http://127.0.0.1:8000';return apiBase;}
+let farmerCoordinates=null;
+function formatReportedAt(value){return new Date(value).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'});}
+function renderBackendAdvisory(data){
+  const {slots,ranked_mandis:rows,best_mandi:best,trend,recommendation,msp,procurement}=data;
+  lastAdvisory=data;
+  renderOfficialMarketPrices(data.official_price_comparisons||data.official_market_prices||[],data.official_prices_note||'',slots);
+  document.getElementById('resultTitle').textContent=`${slots.crop_label} · ${slots.qty_quintals} quintal${slots.qty_quintals===1?'':'s'}`;
+  document.getElementById('resultLocation').textContent=`${slots.district}, Uttar Pradesh`;
+  document.getElementById('recommendation').textContent=best?`Compare official reports · ${best.name}`:rows.length?'Compare dated official reports':'No nearby official comparison available';
+  document.getElementById('recommendationText').textContent=recommendation.reason;
+  renderMspGuardrail(msp);
+  renderProcurementGuidance(procurement);
+  applyTrend(trend);
+  lastAdvisory=data;
+}
+function renderMspGuardrail(msp){
+  const note=document.getElementById('guardrailNote');note.replaceChildren();
+  const icon=document.createElement('span');icon.className='guardrail-icon';icon.textContent='✓';note.appendChild(icon);
+  const copy=document.createElement('p');
+  const heading=document.createElement('strong');heading.textContent=msp.central_msp_eligible?'Official central MSP reference':'Non-MSP crop';copy.appendChild(heading);copy.appendChild(document.createElement('br'));
+  if(msp.central_msp_eligible&&msp.current){
+    copy.append(`${msp.crop_name}: ₹${Number(msp.current.rate_inr_per_quintal).toLocaleString('en-IN')}/q · ${msp.current.marketing_season}.`);
+    if(msp.alternate_grade)copy.append(` ${msp.alternate_grade.crop_name}: ₹${Number(msp.alternate_grade.rate_inr_per_quintal).toLocaleString('en-IN')}/q.`);
+    if(msp.upcoming)copy.append(` Upcoming: ₹${Number(msp.upcoming.rate_inr_per_quintal).toLocaleString('en-IN')}/q · ${msp.upcoming.marketing_season}.`);
+    copy.append(` ${msp.procurement_status||'UP procurement availability is not connected; an MSP rate does not guarantee a sale.'}`);
+    note.appendChild(copy);
+    const source=document.createElement('a');source.href=msp.current.source_url;source.target='_blank';source.rel='noreferrer';source.textContent='Official MSP source';note.appendChild(source);
+    if(msp.upcoming?.source_url){const upcoming=document.createElement('a');upcoming.href=msp.upcoming.source_url;upcoming.target='_blank';upcoming.rel='noreferrer';upcoming.textContent='Upcoming rate';note.appendChild(upcoming);}
+  }else{
+    copy.append(msp.procurement_status||'Central MSP does not apply to this crop. UP storage and intervention services are not connected in this demo.');note.appendChild(copy);
+    const source=document.createElement('a');source.href='https://upmandiparishad.upsdc.gov.in/';source.target='_blank';source.rel='noreferrer';source.textContent='UP Mandi Parishad';note.appendChild(source);
+  }
+}
+function renderProcurementGuidance(procurement){
+  const note=document.getElementById('procurementNote');note.replaceChildren();
+  if(!procurement){note.hidden=true;return;}
+  note.hidden=false;
+  const icon=document.createElement('span');icon.className='guardrail-icon';icon.textContent='↗';note.appendChild(icon);
+  const copy=document.createElement('p');const heading=document.createElement('strong');heading.textContent=procurement.program_available?'UP paddy procurement · '+procurement.season:'UP procurement status';copy.appendChild(heading);copy.appendChild(document.createElement('br'));
+  if(procurement.program_available){
+    copy.append('Published regional schedule: '+procurement.regional_windows.map(window=>`${window.region}: ${formatReportedAt(window.start+'T12:00:00+05:30')}–${formatReportedAt(window.end+'T12:00:00+05:30')}`).join('; ')+`. ${Number(procurement.reported_centres).toLocaleString('en-IN')} centers were reported on ${formatReportedAt(procurement.reported_on+'T12:00:00+05:30')}; this is a dated statewide update, not a live count. `+procurement.district_center_status);
+  }else copy.append(procurement.district_center_status||procurement.status);
+  note.appendChild(copy);
+  const link=document.createElement('a');link.href=procurement.registration_url;link.target='_blank';link.rel='noreferrer';link.textContent=procurement.program_available?'e-Mandi registration & status':'Check e-Mandi';note.appendChild(link);
+  if(procurement.program_available&&procurement.policy_source_url){const source=document.createElement('a');source.href=procurement.policy_source_url;source.target='_blank';source.rel='noreferrer';source.textContent='UP policy';note.appendChild(source);}
+  if(procurement.program_available&&procurement.status_source_url){const update=document.createElement('a');update.href=procurement.status_source_url;update.target='_blank';update.rel='noreferrer';update.textContent='5 Nov center update';note.appendChild(update);}
+}
+function renderOfficialMarketPrices(rows,note,slots){
+  const panel=document.getElementById('officialPricePanel');panel.replaceChildren();panel.hidden=false;
+  const heading=document.createElement('div');heading.className='official-price-heading';
+  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP mandi prices · pilot comparison';title.appendChild(strong);
+  const sub=document.createElement('small');sub.textContent=`${cropNames[slots.crop]} · Five-district pilot · ${slots.qty_quintals} quintals · Agmarknet / data.gov.in`;title.appendChild(sub);heading.appendChild(title);
+  const pill=document.createElement('span');pill.className='official-source-pill';pill.textContent='Official market reports';heading.appendChild(pill);panel.appendChild(heading);
+  const warning=document.createElement('p');warning.className='official-price-note';warning.textContent=(note||'Official reports are only shown after import.')+' Mandi pins: ';const bhuvanCredit=document.createElement('a');bhuvanCredit.href='https://bhuvan.nrsc.gov.in/';bhuvanCredit.target='_blank';bhuvanCredit.rel='noreferrer';bhuvanCredit.textContent='Bhuvan / NRSC (approximate)';warning.appendChild(bhuvanCredit);warning.append(' · Roads: ');const osmCredit=document.createElement('a');osmCredit.href='https://www.openstreetmap.org/copyright';osmCredit.target='_blank';osmCredit.rel='noreferrer';osmCredit.textContent='© OpenStreetMap contributors';warning.appendChild(osmCredit);panel.appendChild(warning);
+  if(!rows.length){const empty=document.createElement('p');empty.className='official-price-empty';empty.textContent=note||`No official ${cropNames[slots.crop]} report is archived in the five-district UP pilot.`;panel.appendChild(empty);return;}
+  const wrap=document.createElement('div');wrap.className='official-price-table-wrap';const table=document.createElement('table');table.className='official-price-table';const thead=document.createElement('thead');const headRow=document.createElement('tr');
+  ['Official mandi','Road km*','Modal ₹/q','Transport','Net estimate','Report date'].forEach(label=>{const th=document.createElement('th');th.textContent=label;headRow.appendChild(th);});thead.appendChild(headRow);table.appendChild(thead);
+  const tbody=document.createElement('tbody');rows.forEach((row,index)=>{const tr=document.createElement('tr');const freshness=row.freshness==='stale'?'Stale · ':'';const distance=row.road_distance_km==null?'Unavailable':`${row.road_distance_km} km`;const transport=row.estimated_transport_inr==null?'—':inr(row.estimated_transport_inr);const net=row.estimated_net_inr==null?'—':inr(row.estimated_net_inr);const values=[`${row.market} · ${row.district}`,distance,`${inr(row.modal_price_inr_per_quintal)}/q`,transport,net,freshness+formatReportedAt(row.reported_on)];values.forEach((value,column)=>{const td=document.createElement('td');td.textContent=value;if(index===0&&column===0&&row.estimated_net_inr!=null){const badge=document.createElement('span');badge.className='best-pill';badge.textContent='Best est.';td.append(' ',badge);}tr.appendChild(td);});tbody.appendChild(tr);});table.appendChild(tbody);wrap.appendChild(table);panel.appendChild(wrap);
+}
+async function requestBackendAdvisory(){
+  const apiBase=getApiBase();if(!apiBase)throw new Error('Backend is not configured');
+  const qty=Number(document.getElementById('qty').value);if(!Number.isInteger(qty)||qty<1||qty>200){showToast('Enter a quantity from 1 to 200 quintals.');return null;}
+  const button=document.getElementById('runQuery');button.disabled=true;button.setAttribute('aria-busy','true');
+  try{
+    const response=await fetch(`${apiBase}/api/v1/advisory/query`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crop:document.getElementById('crop').value,qty_quintals:Number(document.getElementById('qty').value),district:document.getElementById('district').value,cold_storage:document.getElementById('coldStorage').checked,own_vehicle:document.getElementById('ownVehicle').checked,origin_latitude:farmerCoordinates?.latitude??null,origin_longitude:farmerCoordinates?.longitude??null})});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const data=await response.json();renderBackendAdvisory(data);return data;
+  }finally{button.disabled=false;button.removeAttribute('aria-busy');}
+}
+document.getElementById('useLocation').addEventListener('click',()=>{
+  const status=document.getElementById('originStatus');
+  if(!('geolocation'in navigator)){status.textContent='Location is not available in this browser. District-center routes will be used.';return;}
+  const button=document.getElementById('useLocation');button.disabled=true;status.textContent='Waiting for device location permission…';
+  navigator.geolocation.getCurrentPosition(position=>{farmerCoordinates={latitude:position.coords.latitude,longitude:position.coords.longitude};status.textContent='Location ready for this query. It will not be saved by KrishiSahay.';document.getElementById('clearLocation').hidden=false;button.disabled=false;},error=>{const messages={1:'Location permission was declined. District-center routes will be used.',2:'Could not determine location. District-center routes will be used.',3:'Location request timed out. District-center routes will be used.'};status.textContent=messages[error.code]||'Location unavailable. District-center routes will be used.';button.disabled=false;},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
 });
+document.getElementById('clearLocation').addEventListener('click',()=>{farmerCoordinates=null;document.getElementById('originStatus').textContent='Optional: use your device location for this query.';document.getElementById('clearLocation').hidden=true;});
+document.getElementById('runQuery').addEventListener('click',async()=>{try{const data=await requestBackendAdvisory();showToast(data?.official_price_comparisons?.length?`Loaded ${data.official_price_comparisons.length} official price observations.`:data?.recommendation?.reason||'No nearby official observation is available.');}catch(error){showToast('Could not reach the advisory service. No sample prices were substituted.');}document.getElementById('resultPanel').scrollIntoView({behavior:'smooth',block:'center'});});
+document.getElementById('alertFilter').addEventListener('change',event=>renderAlerts(event.target.value));
+document.getElementById('trendCropBtn').addEventListener('click',()=>{const crops=['potato','wheat','paddy','mustard','onion'];const current=document.getElementById('trendCropBtn').dataset.crop||'potato';const next=crops[(crops.indexOf(current)+1)%crops.length];document.getElementById('crop').value=next;renderAdvisory();renderTrend(next,true);});
+document.getElementById('syncButton').addEventListener('click',async()=>{const button=document.getElementById('syncButton');button.disabled=true;try{await refreshConsole();showToast('Feed status refreshed.');}catch(error){showToast('Could not reach market data status.');}finally{button.disabled=false;}});
+document.getElementById('exportCsv').addEventListener('click',()=>{if(!currentAlerts.length){showToast('There are no verified alerts to export.');return;}const rows=[['District','Crop','Mandi','Modal price (INR/q)','Official reference (INR/q)','Gap %','Severity','Reporting date','Source'],...currentAlerts.map(a=>[a.district,a.crop,a.market,a.modal_price_inr_per_quintal,a.reference_floor_inr_per_quintal,a.gap_pct,a.severity,a.reported_on,a.source])];const csv=rows.map(row=>row.map(value=>{let text=String(value??'');if(/^[=+@\-]/.test(text))text=`'${text}`;return `"${text.replaceAll('"','""')}"`;}).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krishisahay-up-verified-alerts.csv';a.click();URL.revokeObjectURL(url);showToast('Verified alert summary exported.');});
+document.getElementById('speakBtn').addEventListener('click',async()=>{if(!lastAdvisory?.best_mandi){showToast('A spoken price summary is unavailable without an official observation.');return;}const apiBase=getApiBase();if(!apiBase){showToast('Audio replies are not connected on this hosted preview yet.');return;}const button=document.getElementById('speakBtn');const {slots,best_mandi:best}=lastAdvisory;const message=`${slots.crop_label} के लिए ${best.name} की रिपोर्ट ${formatReportedAt(best.reported_at)} की है। दर्ज भाव ${best.modal_price_inr_per_quintal} रुपये प्रति क्विंटल है। जाने से पहले आज का खरीदार भाव और ढुलाई खर्च पक्का करें।`;button.disabled=true;button.textContent='Generating audio…';try{const response=await fetch(`${apiBase}/api/v1/voice/synthesize`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:message,language_code:'hi-IN'})});if(!response.ok)throw new Error('audio unavailable');const blob=await response.blob();const url=URL.createObjectURL(blob);const audio=new Audio(url);audio.addEventListener('ended',()=>URL.revokeObjectURL(url),{once:true});audio.addEventListener('error',()=>{URL.revokeObjectURL(url);showToast('Could not play the audio reply.');},{once:true});await audio.play();showToast('Playing Sarvam Hindi audio reply.');}catch(error){showToast('Could not generate the audio reply.');}finally{button.disabled=false;button.textContent='Listen to the summary';}});
+async function refreshConsole(){
+  const apiBase=getApiBase();if(!apiBase)return;
+  try{
+    const [statusResponse,alertResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`)]);
+    if(!statusResponse.ok||!alertResponse.ok)throw new Error('console data unavailable');
+    const status=await statusResponse.json(),alertData=await alertResponse.json();currentAlerts=alertData.alerts||[];
+    document.getElementById('statMarkets').textContent=Number(status.stored_up_markets||0).toLocaleString('en-IN');
+    document.getElementById('statFresh').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
+    document.getElementById('statFreshNote').textContent=`${Number(status.fresh_up_records||0)} fresh · ${Number(status.stale_up_records||0)} stale records`;
+    document.getElementById('statAlerts').textContent=String(currentAlerts.length);
+    document.getElementById('alertCount').textContent=String(currentAlerts.length);
+    document.getElementById('alertBasis').textContent=alertData.unavailable;
+    document.getElementById('freshPercent').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
+    document.querySelector('.freshness-bar span').style.width=`${status.fresh_percent||0}%`;
+    document.getElementById('officialRecordCount').textContent=Number(status.stored_up_records||0).toLocaleString('en-IN');
+    document.getElementById('staleRecordCount').textContent=Number(status.stale_up_records||0).toLocaleString('en-IN');
+    document.getElementById('marketRecordCount').textContent=status.stored_up_records?`${Number(status.stored_up_records).toLocaleString('en-IN')} official UP observations archived`:'Official feed has no imported records';
+    document.getElementById('lastSync').textContent=status.last_sync?.finished_at?`Last import ${formatReportedAt(status.last_sync.finished_at)} · ${status.last_sync.status}`:status.configured?'Feed configured · no successful import yet':'Feed credentials not configured';
+    document.getElementById('marketSourceBadge').lastChild.textContent=status.stored_up_records?' Official price feed':' No imported records';
+    document.getElementById('marketSourceState').textContent=status.stored_up_records?`${Number(status.stored_up_records).toLocaleString('en-IN')} records archived`:'Waiting for import';
+    document.getElementById('dataBadge').lastChild.textContent=status.stored_up_records?' Official UP data':' No imported data';
+    document.getElementById('updatedLabel').textContent=status.last_sync?.finished_at?`Last import · ${formatReportedAt(status.last_sync.finished_at)}`:'Waiting for imported records';
+    renderTopAlerts();renderAlerts(document.getElementById('alertFilter').value);renderDistricts();
+  }catch(error){document.getElementById('dataBadge').lastChild.textContent=' Backend unavailable';}
+}
+const voiceButton=document.getElementById('voiceBtn');
+let voiceSocket=null,voiceStream=null,voiceContext=null,voiceSource=null,voiceProcessor=null,voiceMute=null,voiceTranscript='';
+const voiceStatus=document.getElementById('voiceStatus');
+function releaseMicrophone(){
+  if(voiceProcessor){voiceProcessor.port.onmessage=null;voiceProcessor.disconnect();voiceProcessor=null;}
+  if(voiceSource){voiceSource.disconnect();voiceSource=null;}
+  if(voiceMute){voiceMute.disconnect();voiceMute=null;}
+  if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null;}
+  if(voiceContext){voiceContext.close().catch(()=>{});voiceContext=null;}
+}
+function stopVoiceCapture(message='Microphone stopped.',notifyProvider=true){
+  const socket=voiceSocket;
+  releaseMicrophone();
+  voiceButton.classList.remove('listening');voiceButton.setAttribute('aria-label','Start microphone');voiceButton.title='Start microphone';
+  if(notifyProvider&&socket&&socket.readyState===WebSocket.OPEN){
+    voiceButton.disabled=true;voiceStatus.textContent='Finishing transcription…';socket.send(JSON.stringify({event:'end'}));
+    setTimeout(()=>{if(voiceSocket===socket){voiceSocket=null;socket.close();voiceButton.disabled=false;voiceStatus.textContent=message;}},2500);
+    return;
+  }
+  if(socket&&socket.readyState< WebSocket.CLOSING)socket.close();
+  voiceSocket=null;voiceButton.disabled=false;if(message)voiceStatus.textContent=message;
+}
+function pcmToBase64(buffer){const bytes=new Uint8Array(buffer);let binary='';for(let i=0;i<bytes.length;i+=1)binary+=String.fromCharCode(bytes[i]);return btoa(binary);}
+function applyTranscriptSlots(transcript){
+  lastAdvisory=null;
+  const lower=transcript.toLowerCase();
+  if(/gehu|wheat|गेहूं|गेहूँ/.test(lower))document.getElementById('crop').value='wheat';
+  else if(/dhaan|paddy|धान/.test(lower))document.getElementById('crop').value='paddy';
+  else if(/sarson|mustard|सरसों/.test(lower))document.getElementById('crop').value='mustard';
+  else if(/pyaaz|onion|प्याज|प्याज़/.test(lower))document.getElementById('crop').value='onion';
+  else if(/aloo|potato|आलू/.test(lower))document.getElementById('crop').value='potato';
+  const normalized=lower.replace(/[०-९]/g,char=>String('०१२३४५६७८९'.indexOf(char)));
+  const qtyMatch=normalized.match(/\b(\d{1,3})\s*(?:quintal|q|क्विंटल)/);
+  if(qtyMatch)document.getElementById('qty').value=qtyMatch[1];
+  ['Barabanki','Lucknow','Kannauj','Varanasi','Prayagraj'].forEach(d=>{if(lower.includes(d.toLowerCase()))document.getElementById('district').value=d;});
+  renderAdvisory();
+}
+async function startVoiceCapture(){
+  if(!navigator.mediaDevices?.getUserMedia){showToast('Microphone capture is unavailable here. Type the query instead.');return;}
+  const apiBase=getApiBase();
+  if(!apiBase){showToast('Live voice is not connected on this hosted preview yet. Type the query or choose a sample.');return;}
+  const wsUrl=apiBase.replace(/^https:/,'wss:').replace(/^http:/,'ws:')+'/ws/voice';
+  try{
+    voiceContext=new AudioContext({sampleRate:16000});
+    voiceStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    if(voiceContext.state==='suspended')await voiceContext.resume();
+    await voiceContext.audioWorklet.addModule('./pcm-worklet.js');
+    voiceSource=voiceContext.createMediaStreamSource(voiceStream);
+    voiceProcessor=new AudioWorkletNode(voiceContext,'krishisahay-pcm');
+    voiceMute=voiceContext.createGain();voiceMute.gain.value=0;
+    voiceSocket=new WebSocket(wsUrl);
+    voiceButton.classList.add('listening');voiceButton.setAttribute('aria-label','Stop microphone');voiceButton.title='Stop microphone';
+    voiceStatus.textContent='Connecting securely to speech service…';voiceTranscript='';
+    voiceSocket.onopen=()=>{voiceSource.connect(voiceProcessor);voiceProcessor.connect(voiceMute);voiceMute.connect(voiceContext.destination);voiceStatus.textContent='Listening · your words will appear here';};
+    voiceProcessor.port.onmessage=event=>{if(voiceSocket?.readyState===WebSocket.OPEN)voiceSocket.send(JSON.stringify({event:'audio_input',audio:pcmToBase64(event.data)}));};
+    voiceSocket.onmessage=event=>{
+      let payload;try{payload=JSON.parse(event.data);}catch{return;}
+      if(payload.type==='error'){const message=payload.message||'Speech service failed. Type the query instead.';stopVoiceCapture(message,false);showToast(message);return;}
+      if(payload.type==='connected'){voiceStatus.textContent='Connected · speak now';return;}
+      const transcript=payload.transcript||payload.text||payload.data?.transcript;
+      if(payload.event==='transcript.partial'&&transcript){document.getElementById('queryText').value=voiceTranscript+transcript;voiceStatus.textContent='Listening · review the transcript before use';}
+      if(payload.event==='transcript.final'&&transcript){voiceTranscript+=transcript+' ';document.getElementById('queryText').value=voiceTranscript.trim();applyTranscriptSlots(voiceTranscript);voiceStatus.textContent='Transcript ready · check crop, quantity and district';showToast('Transcript ready. Check the extracted fields before generating the advisory.');}
+      if(payload.event==='error'){const message=payload.message||'Speech service failed. Type the query instead.';stopVoiceCapture(message,false);showToast(message);}
+      if(payload.event==='session.end')stopVoiceCapture('Transcription complete. You can edit the text before continuing.',false);
+    };
+    voiceSocket.onerror=()=>{stopVoiceCapture('Could not connect to speech service. Check configuration or type the query.',false);showToast('Could not connect to speech service. Type the query instead.');};
+    voiceSocket.onclose=event=>{if(voiceSocket)stopVoiceCapture(event.code===1000?'Transcription stopped.':'Voice service connection closed. Type the query instead.',false);};
+  }catch(error){stopVoiceCapture(error.name==='NotAllowedError'?'Microphone access is blocked. Allow microphone access for this site, or type the query.':'Microphone could not start. Check your device permissions, or type the query.',false);showToast(voiceStatus.textContent);}
+}
+voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('listening'))stopVoiceCapture('Microphone stopped. You can edit the transcript.');else startVoiceCapture();});
 
-renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();renderTrend('potato');
+renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();renderTrend('potato');refreshConsole();
 
 const revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08});
 document.querySelectorAll('.reveal').forEach(element=>revealObserver.observe(element));

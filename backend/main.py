@@ -21,7 +21,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from advisory import AdvisoryRequest, CROPS, DISTRICTS, MSP_TABLE, _observed_price_trend, build_advisory
 from market_data import latest_market_prices, market_price_history, sync_agmarknet, sync_status
-from session_store import SessionStoreUnavailable, create_session, get_session, session_store_status, update_session
+from session_store import (
+    SessionStoreUnavailable,
+    analytics_store_status,
+    anonymized_signal_summary,
+    create_session,
+    get_session,
+    record_anonymized_signal,
+    session_store_status,
+    update_session,
+)
 from sarvam import SpeechProviderUnavailable, synthesize
 from sarvam import transcribe_audio
 from channel_helpers import concise_hindi_reply, extract_slots, missing_slots, twiml_say
@@ -122,9 +131,18 @@ def _verify_meta_signature(body: bytes, signature: str | None) -> None:
         raise HTTPException(status_code=401, detail="Invalid WhatsApp webhook signature")
 
 
-def _channel_reply(transcript: str) -> str:
+def _record_signal(channel: str, slots: dict[str, object], *, complete: bool) -> None:
+    """Best-effort privacy-limited metrics must never prevent a farmer reply."""
+    try:
+        record_anonymized_signal(channel=channel, slots=slots, complete=complete)
+    except (SessionStoreUnavailable, ValueError) as exc:
+        print(f"Anonymized signal unavailable: {type(exc).__name__}")
+
+
+def _channel_reply(transcript: str, *, channel: str) -> str:
     slots = extract_slots(transcript)
     missing = missing_slots(slots)
+    _record_signal(channel, slots, complete=not missing)
     if missing:
         labels = {"crop": "फसल", "qty_quintals": "कितने क्विंटल", "district": "जिला"}
         return "कृपया यह जानकारी भी भेजें: " + ", ".join(labels[field] for field in missing) + "।"
@@ -144,6 +162,7 @@ async def health():
         "status": "ok", "provider": "sarvam", "configured": bool(os.getenv("SARVAM_API_KEY")),
         "market_data": "configured" if os.getenv("DATA_GOV_API_KEY") else "not_configured",
         "session_store": session_store_status(),
+        "anonymized_signals": analytics_store_status(),
     }
 
 
@@ -228,6 +247,7 @@ async def twilio_voice_recording(request: Request):
         transcript = transcribe_audio(_download_twilio_recording(recording_url), filename="twilio-recording.wav")
         slots = extract_slots(transcript)
         missing = missing_slots(slots)
+        _record_signal("ivr", slots, complete=not missing)
         if missing:
             labels = {"crop": "फसल", "qty_quintals": "कितने क्विंटल", "district": "जिला"}
             message = "जानकारी पूरी नहीं मिली। कृपया फिर कॉल करके " + " और ".join(labels[field] for field in missing) + " बोलें।"
@@ -269,7 +289,7 @@ async def whatsapp_incoming(request: Request):
                 transcript = transcribe_audio(audio, filename="whatsapp-voice-note", content_type=mime_type)
             else:
                 transcript = message["content"]
-            send_text(message["from"], _channel_reply(transcript))
+            send_text(message["from"], _channel_reply(transcript, channel="whatsapp"))
     except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
         # Meta retries non-2xx webhooks. Do not expose provider details or caller information.
         raise HTTPException(status_code=503, detail=f"WhatsApp message processing unavailable ({type(exc).__name__})") from exc
@@ -287,7 +307,20 @@ async def channels_status():
 
 @app.post("/api/v1/advisory/query")
 async def advisory_query(request: AdvisoryRequest):
+    slots = request.model_dump(exclude_none=True)
+    _record_signal("web", slots, complete=True)
     return build_advisory(request)
+
+
+@app.get("/api/v1/analytics/signals")
+async def analytics_signals(days: int = 7):
+    """Mandi Parishad's aggregate demand view, intentionally without personal data."""
+    try:
+        return anonymized_signal_summary(days=days)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SessionStoreUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/mandis/compare")

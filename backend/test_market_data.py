@@ -233,6 +233,38 @@ class MarketDataTests(unittest.TestCase):
             if previous_token is not None:
                 os.environ["UPSTASH_REDIS_REST_TOKEN"] = previous_token
 
+    def test_anonymized_signal_aggregates_do_not_include_farmer_identity_or_text(self):
+        from unittest.mock import patch
+        commands = []
+        with patch("session_store._settings", return_value=("https://redis.example", "token", 1800)), \
+             patch("session_store._analytics_ttl_seconds", return_value=86_400), \
+             patch("session_store._command", side_effect=lambda command: commands.append(command)):
+            session_store.record_anonymized_signal(
+                channel="whatsapp",
+                slots={"crop": "potato", "district": "Barabanki", "qty_quintals": 7, "transcript": "private"},
+                complete=True,
+            )
+        serialized = json.dumps(commands)
+        self.assertIn("channel:whatsapp", serialized)
+        self.assertIn("crop:potato", serialized)
+        self.assertIn("district:Barabanki", serialized)
+        self.assertIn("quintals", serialized)
+        self.assertNotIn("private", serialized)
+        self.assertNotIn("transcript", serialized)
+
+    def test_analytics_endpoint_returns_aggregate_only(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        summary = {"days": 7, "query_count": 4, "completed_query_count": 3, "incomplete_query_count": 1,
+                   "requested_quintals": 25, "by_channel": {"web": 2}, "by_crop": {"potato": 4},
+                   "by_district": {"Barabanki": 4}, "privacy": "Daily aggregates only."}
+        with patch("main.anonymized_signal_summary", return_value=summary):
+            response = TestClient(main.app).get("/api/v1/analytics/signals?days=7")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["query_count"], 4)
+        self.assertNotIn("phone", json.dumps(response.json()).lower())
+
     def test_voice_synthesis_does_not_call_provider_when_text_is_invalid(self):
         from fastapi.testclient import TestClient
         import main

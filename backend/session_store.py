@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from secrets import token_urlsafe
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -74,6 +74,103 @@ def _command(parts: list[str]) -> Any:
 
 def _key(session_id: str) -> str:
     return f"krishisahay:session:{session_id}"
+
+
+def _analytics_ttl_seconds() -> int:
+    """Retention for aggregated service signals, distinct from short-lived sessions."""
+    try:
+        ttl = int(os.getenv("ANALYTICS_TTL_SECONDS", "7776000"))
+    except ValueError as exc:
+        raise SessionStoreUnavailable("ANALYTICS_TTL_SECONDS must be a whole number") from exc
+    if ttl < 86_400 or ttl > 31_536_000:
+        raise SessionStoreUnavailable("ANALYTICS_TTL_SECONDS must be between one day and one year")
+    return ttl
+
+
+def analytics_store_status() -> dict[str, Any]:
+    """Configuration-only status for the privacy-limited aggregate signal store."""
+    try:
+        _settings()
+        ttl = _analytics_ttl_seconds()
+        return {
+            "configured": True,
+            "provider": "upstash_redis_rest",
+            "retention_seconds": ttl,
+            "stored_fields": ["daily aggregate counts", "crop", "district", "quantity bucket", "channel"],
+            "never_stored": ["caller number", "message body", "audio", "transcript", "precise location"],
+        }
+    except SessionStoreUnavailable as exc:
+        return {"configured": False, "provider": "upstash_redis_rest", "reason": str(exc)}
+
+
+def _analytics_key(day: str) -> str:
+    return f"krishisahay:signals:{day}"
+
+
+def _increment_signal(day: str, field: str, amount: int = 1) -> None:
+    _command(["HINCRBY", _analytics_key(day), field, str(amount)])
+
+
+def record_anonymized_signal(*, channel: str, slots: dict[str, Any], complete: bool) -> None:
+    """Persist daily aggregate counts only; callers, text, audio and coordinates are excluded."""
+    if channel not in {"web", "whatsapp", "ivr"}:
+        raise ValueError("Unsupported advisory channel")
+    day = datetime.now(timezone.utc).date().isoformat()
+    _settings()
+    _analytics_ttl_seconds()
+    _increment_signal(day, "queries")
+    _increment_signal(day, f"channel:{channel}")
+    _increment_signal(day, "complete" if complete else "incomplete")
+    crop = slots.get("crop")
+    district = slots.get("district")
+    if isinstance(crop, str):
+        _increment_signal(day, f"crop:{crop}")
+    if isinstance(district, str):
+        _increment_signal(day, f"district:{district}")
+    quantity = slots.get("qty_quintals")
+    if isinstance(quantity, int) and 1 <= quantity <= 200:
+        _increment_signal(day, "quintals", quantity)
+    _command(["EXPIRE", _analytics_key(day), str(_analytics_ttl_seconds())])
+
+
+def _hash_to_ints(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, int] = {}
+    for key, value in raw.items():
+        try:
+            result[str(key)] = int(value)
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
+def anonymized_signal_summary(*, days: int = 7) -> dict[str, Any]:
+    """Return aggregate activity for the operations dashboard without exposing individuals."""
+    if days < 1 or days > 90:
+        raise ValueError("days must be between 1 and 90")
+    _settings()
+    start = datetime.now(timezone.utc).date()
+    totals: dict[str, int] = {}
+    for offset in range(days):
+        day = (start - timedelta(days=offset)).isoformat()
+        for field, amount in _hash_to_ints(_command(["HGETALL", _analytics_key(day)])).items():
+            totals[field] = totals.get(field, 0) + amount
+
+    def grouped(prefix: str) -> dict[str, int]:
+        return {key.removeprefix(prefix): value for key, value in totals.items() if key.startswith(prefix)}
+
+    return {
+        "days": days,
+        "query_count": totals.get("queries", 0),
+        "completed_query_count": totals.get("complete", 0),
+        "incomplete_query_count": totals.get("incomplete", 0),
+        "requested_quintals": totals.get("quintals", 0),
+        "by_channel": grouped("channel:"),
+        "by_crop": grouped("crop:"),
+        "by_district": grouped("district:"),
+        "privacy": "Daily aggregates only. Caller numbers, message bodies, recordings, transcripts, and precise locations are never stored.",
+    }
 
 
 def create_session(*, step: str = "collecting", slots: dict[str, Any] | None = None) -> dict[str, Any]:

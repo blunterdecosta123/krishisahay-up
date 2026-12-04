@@ -152,13 +152,15 @@ document.getElementById('speakBtn').addEventListener('click',async()=>{if(!lastA
 async function refreshConsole(){
   const apiBase=getApiBase();if(!apiBase)return;
   try{
-    const [statusResponse,alertResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`)]);
+    const [statusResponse,alertResponse,signalsResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`),fetch(`${apiBase}/api/v1/analytics/signals?days=7`)]);
     if(!statusResponse.ok||!alertResponse.ok)throw new Error('console data unavailable');
-    const status=await statusResponse.json(),alertData=await alertResponse.json();currentAlerts=alertData.alerts||[];
+    const status=await statusResponse.json(),alertData=await alertResponse.json(),signals=signalsResponse.ok?await signalsResponse.json():null;currentAlerts=alertData.alerts||[];
     document.getElementById('statMarkets').textContent=Number(status.stored_up_markets||0).toLocaleString('en-IN');
     document.getElementById('statFresh').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
     document.getElementById('statFreshNote').textContent=`${Number(status.fresh_up_records||0)} fresh · ${Number(status.stale_up_records||0)} stale records`;
     document.getElementById('statAlerts').textContent=String(currentAlerts.length);
+    document.getElementById('statQueries').textContent=signals?Number(signals.query_count||0).toLocaleString('en-IN'):'—';
+    document.getElementById('statQueriesNote').textContent=signals?`${Number(signals.completed_query_count||0).toLocaleString('en-IN')} complete · last ${signals.days} days · no personal data stored`:'Anonymized activity data is unavailable';
     document.getElementById('alertCount').textContent=String(currentAlerts.length);
     document.getElementById('alertBasis').textContent=alertData.unavailable;
     document.getElementById('freshPercent').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;

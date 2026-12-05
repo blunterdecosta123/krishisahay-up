@@ -297,18 +297,22 @@ class MarketDataTests(unittest.TestCase):
         response = TestClient(main.app).post("/api/v1/voice/synthesize", json={"text": ""})
         self.assertEqual(response.status_code, 422)
 
-    def test_hindi_and_codemix_farmer_request_extracts_all_ivr_fields(self):
+    def test_voice_request_uses_live_official_options_instead_of_fixed_keywords(self):
         from channel_helpers import extract_slots, missing_slots
-        for spoken_request in (
-            "मेरे पास चार क्विंटल तिल है बाराबंकी में",
-            "mere paas 4 quintal sesamum hai barabanki mein",
-            "Mere paas ७ quintal aloo hai Bareilly mein",
-        ):
-            slots = extract_slots(spoken_request)
-            self.assertEqual(missing_slots(slots), [], spoken_request)
-        self.assertEqual(extract_slots("मेरे पास चार क्विंटल तिल है बाराबंकी में"), {
-            "crop": "sesamum", "district": "Barabanki", "qty_quintals": 4,
-        })
+        options = {
+            "crops": [{"key": "onion", "label": "Onion"}, {"key": "sesamum", "label": "Sesamum"}],
+            "districts": [{"key": "Badaun", "label": "Badaun"}, {"key": "Barabanki", "label": "Barabanki"}],
+        }
+        slots = extract_slots(
+            "I have 5 quintals of onion in Budaun",
+            crops=options["crops"], districts=options["districts"],
+        )
+        self.assertEqual(missing_slots(slots), [])
+        self.assertEqual(slots, {"crop": "onion", "district": "Badaun", "qty_quintals": 5})
+        self.assertEqual(
+            extract_slots("I have 4 quintals of sesame in Barabanki", crops=options["crops"], districts=options["districts"]),
+            {"crop": "sesamum", "district": "Barabanki", "qty_quintals": 4},
+        )
 
     def test_whatsapp_webhook_acknowledges_a_retry_without_sending_a_second_reply(self):
         """A Meta retry must never look like a new unsolicited farmer message."""

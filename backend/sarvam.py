@@ -64,8 +64,9 @@ def transcribe_audio(audio: bytes, *, filename: str = "voice.wav", content_type:
         raise ValueError("Audio must be non-empty and at most 8 MB")
     boundary = f"----KrishiSahay{uuid.uuid4().hex}"
     fields = {
-        "model": "saaras:v4", "mode": "codemix", "language_code": "unknown",
-        "keyterms": json.dumps(["aloo", "gehu", "dhaan", "sarson", "pyaaz", "sesame", "sesamum", "til", "mandi", "quintal", "Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj"]),
+        # Translation makes the downstream parser language-independent: Hindi,
+        # Hinglish, and English calls all arrive as normalized English text.
+        "model": "saaras:v4", "mode": "translate", "language_code": "unknown",
     }
     pieces: list[bytes] = []
     for name, value in fields.items():

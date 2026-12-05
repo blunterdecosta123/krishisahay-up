@@ -143,7 +143,12 @@ def _record_signal(channel: str, slots: dict[str, object], *, complete: bool) ->
 
 
 def _channel_reply(transcript: str, *, channel: str) -> str:
-    slots = extract_slots(transcript)
+    try:
+        options = market_options()
+    except Exception:
+        # We do not guess an option if the official live selector catalogue is unavailable.
+        options = {"crops": [], "districts": []}
+    slots = extract_slots(transcript, crops=options["crops"], districts=options["districts"])
     missing = missing_slots(slots)
     _record_signal(channel, slots, complete=not missing)
     if missing:

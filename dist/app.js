@@ -272,9 +272,9 @@ renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConso
 const revealObserver=window.IntersectionObserver?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08}):null;
 function startFallbackMotion(){document.body.classList.add('motion-fallback');document.querySelectorAll('.reveal').forEach(element=>revealObserver?.observe(element));}
 
-const pageScrollCue=document.querySelector('.page-scroll-cue');const pageScrollCueFill=document.querySelector('.page-scroll-cue__line i');
-function updatePageScrollCue(){if(!pageScrollCue||!pageScrollCueFill)return;const available=Math.max(document.documentElement.scrollHeight-window.innerHeight,1);const progress=Math.min(Math.max(window.scrollY/available,0),1);pageScrollCueFill.style.transform=`translateY(${progress*82}px)`;}
-window.addEventListener('scroll',updatePageScrollCue,{passive:true});window.addEventListener('resize',updatePageScrollCue);updatePageScrollCue();
+const pageScrollScene=document.querySelector('.page-scroll-scene');
+function updatePageScrollScene(){if(!pageScrollScene)return;const available=Math.max(document.documentElement.scrollHeight-window.innerHeight,1);const progress=Math.min(Math.max(window.scrollY/available,0),1);pageScrollScene.style.setProperty('--scene-grid-y',`${-Math.round(progress*240)}px`);pageScrollScene.style.setProperty('--scene-field-y',`${Math.round(progress*150)}px`);pageScrollScene.style.setProperty('--scene-orb-one-y',`${-Math.round(progress*220)}px`);pageScrollScene.style.setProperty('--scene-orb-two-y',`${Math.round(progress*185)}px`);}
+window.addEventListener('scroll',updatePageScrollScene,{passive:true});window.addEventListener('resize',updatePageScrollScene);updatePageScrollScene();
 
 const navObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const id=entry.target.id;if(['overview','advisory','distress','freshness'].includes(id)){document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.view===id));document.getElementById('crumbTitle').textContent=({overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'})[id];}}}),{rootMargin:'-25% 0px -65% 0px'});
 ['overview','advisory','distress','freshness'].forEach(id=>navObserver.observe(document.getElementById(id)));
@@ -296,7 +296,7 @@ function initMotion(){
     .from('.hero h1',{opacity:0,y:34,duration:.78},'-=.30')
     .from('.hero p,.hero-cta',{opacity:0,y:20,duration:.55,stagger:.12},'-=.38')
     .from('.hero-caption',{opacity:0,x:18,duration:.55},'-=.42')
-    .from('.page-scroll-cue',{opacity:0,x:12,duration:.45},'-=.35');
+    .from('.page-scroll-scene .scene-orb',{opacity:0,scale:.85,duration:.6,stagger:.12},'-=.35');
   gsap.to('.hero-image',{scale:1.11,yPercent:7,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:.65}});
   gsap.to('#particles',{yPercent:18,opacity:.38,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
   gsap.from('.stat-card',{opacity:0,y:32,scale:.97,duration:.7,stagger:.11,ease:'power3.out',scrollTrigger:{trigger:'.stat-grid',start:'top 84%',toggleActions:'play none none reverse'}});

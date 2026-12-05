@@ -7,6 +7,7 @@ import re
 from html import escape
 from typing import Any
 
+from voice_lexicon import CROP_ALIASES, DISTRICT_ALIASES, HINDI_NUMBER_ALIASES
 
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _NUMBER_WORDS = {
@@ -41,7 +42,7 @@ def _spoken_number(words: list[str]) -> int | None:
     return value if 1 <= value <= 200 else None
 
 
-def _quantity_value(normalized: str, *, have_crop: bool, have_district: bool) -> int | None:
+def _quantity_value(text: str, normalized: str, *, have_crop: bool, have_district: bool) -> int | None:
     with_unit = re.search(r"\b(\d{1,3})\s*(?:quintal|quintals?|qtl)\b", normalized)
     if with_unit and 1 <= int(with_unit.group(1)) <= 200:
         return int(with_unit.group(1))
@@ -52,6 +53,20 @@ def _quantity_value(normalized: str, *, have_crop: bool, have_district: bool) ->
     if have_crop and have_district and len(set(digit_values)) == 1:
         return digit_values[0]
 
+    # WhatsApp text and some telephony transcripts can remain in Hindi or
+    # Roman-Hindi despite translation mode. Support the complete 1–100 Hindi
+    # cardinal vocabulary without requiring the word "quintal" to survive.
+    raw = text.casefold().translate(_DEVANAGARI_DIGITS)
+    matches: list[int] = []
+    for word, value in HINDI_NUMBER_ALIASES.items():
+        # Python's ``\w`` does not treat every Devanagari combining mark as a
+        # word character, so use whitespace boundaries to avoid matching the
+        # ``तीस`` inside ``सैंतीस``.
+        if re.search(rf"(?<!\S){re.escape(word.casefold())}(?!\S)", raw):
+            matches.append(value)
+    if have_crop and have_district and len(set(matches)) == 1:
+        return matches[0]
+
     words = normalized.split()
     for start in range(len(words)):
         for end in range(start + 1, min(len(words), start + 3) + 1):
@@ -61,20 +76,31 @@ def _quantity_value(normalized: str, *, have_crop: bool, have_district: bool) ->
     return None
 
 
-def _option_value(transcript: str, options: list[dict[str, str]]) -> str | None:
+def _option_value(transcript: str, options: list[dict[str, str]], aliases: dict[str, tuple[str, ...]]) -> str | None:
     """Match an exact official option, with a cautious typo-tolerant fallback.
 
     The option list is supplied by Agmarknet at request time, so no crop or
     district vocabulary is baked into the call flow.
     """
     normalized = _normalize(transcript)
+    raw = transcript.casefold()
     candidates: list[tuple[str, str]] = []
     for option in options:
         key = option.get("key")
         label = option.get("label")
         if not isinstance(key, str) or not key:
             continue
-        for name in {key, label}:
+        names = {key, label}
+        if isinstance(label, str):
+            names.update(aliases.get(label, ()))
+        if isinstance(key, str):
+            names.update(aliases.get(key, ()))
+        for name in names:
+            # Native-script aliases need their own matching pass because the
+            # English normalizer intentionally strips non-Latin characters.
+            if isinstance(name, str) and name and any(ord(char) > 127 for char in name):
+                if name.casefold() in raw:
+                    return key
             if isinstance(name, str) and _normalize(name):
                 candidates.append((_normalize(name), key))
     exact = [candidate for candidate in candidates if re.search(rf"(?<![a-z0-9]){re.escape(candidate[0])}(?![a-z0-9])", normalized)]
@@ -104,16 +130,16 @@ def _option_value(transcript: str, options: list[dict[str, str]]) -> str | None:
 
 
 def extract_slots(text: str, *, crops: list[dict[str, str]], districts: list[dict[str, str]]) -> dict[str, Any]:
-    """Extract fields from Sarvam's English translation using live official options."""
+    """Extract bilingual fields against the current official Agmarknet options."""
     normalized = _normalize(text)
     result: dict[str, Any] = {}
-    crop = _option_value(normalized, crops)
-    district = _option_value(normalized, districts)
+    crop = _option_value(text, crops, CROP_ALIASES)
+    district = _option_value(text, districts, DISTRICT_ALIASES)
     if crop:
         result["crop"] = crop
     if district:
         result["district"] = district
-    quantity = _quantity_value(normalized, have_crop=bool(crop), have_district=bool(district))
+    quantity = _quantity_value(text, normalized, have_crop=bool(crop), have_district=bool(district))
     if quantity is not None:
         result["qty_quintals"] = quantity
     return result

@@ -322,6 +322,31 @@ class MarketDataTests(unittest.TestCase):
             {"crop": "onion", "district": "Badaun", "qty_quintals": 5},
         )
 
+    def test_hindi_crop_district_and_quantity_aliases_use_live_official_options(self):
+        from channel_helpers import extract_slots, missing_slots
+        options = {
+            "crops": [{"key": "groundnut", "label": "Groundnut"}, {"key": "onion", "label": "Onion"}],
+            "districts": [{"key": "Badaun", "label": "Badaun"}, {"key": "Barabanki", "label": "Barabanki"}],
+        }
+        cases = (
+            ("मेरे पास सैंतीस क्विंटल मूंगफली है बदायूँ में", {"crop": "groundnut", "district": "Badaun", "qty_quintals": 37}),
+            ("mere paas saitees quintal mungfali hai badaun mein", {"crop": "groundnut", "district": "Badaun", "qty_quintals": 37}),
+            ("मेरे पास पाँच क्विंटल प्याज़ है बाराबंकी में", {"crop": "onion", "district": "Barabanki", "qty_quintals": 5}),
+        )
+        for spoken_request, expected in cases:
+            slots = extract_slots(spoken_request, crops=options["crops"], districts=options["districts"])
+            self.assertEqual(missing_slots(slots), [], spoken_request)
+            self.assertEqual(slots, expected)
+
+    def test_bilingual_lexicon_covers_every_current_live_crop_and_district(self):
+        from voice_lexicon import CROP_ALIASES, DISTRICT_ALIASES, HINDI_NUMBER_ALIASES
+        current_crops = {"Bajra", "Barley", "Cotton", "Groundnut", "Jowar", "Jute", "Maize", "Masoor", "Moong", "Mustard", "Onion", "Paddy", "Potato", "Ragi", "Safflower", "Sesamum", "Soyabean", "Tomato", "Tur", "Urad", "Wheat"}
+        current_districts = {"Agra", "Aligarh", "Ambedkarnagar", "Amethi", "Amroha", "Auraiya", "Ayodhya", "Azamgarh", "Badaun", "Baghpat", "Bahraich", "Ballia", "Balrampur", "Banda", "Barabanki", "Bareilly", "Basti", "Bhadohi(Sant Ravi Nagar)", "Bijnor", "Bulandshahar", "Chandauli", "Chitrakut", "Deoria", "Etah", "Etawah", "Farukhabad", "Fatehpur", "Firozabad", "Gautam Budh Nagar", "Ghaziabad", "Ghazipur", "Gonda", "Gorakhpur", "Hamirpur", "Hardoi", "Hathras", "Jalaun (Orai)", "Jaunpur", "Jhansi", "Kannauj", "Kanpur", "Kanpur Dehat", "Kasganj", "Kaushambi", "Khiri (Lakhimpur)", "Kushinagar", "Lakhimpur", "Lalitpur", "Lucknow", "Maharajganj", "Mahoba", "Mainpuri", "Mathura", "Mau(Maunathbhanjan)", "Meerut", "Mirzapur", "Muzaffarnagar", "Pillibhit", "Pratapgarh", "Prayagraj", "Raebarelli", "Rampur", "Saharanpur", "Sambhal", "Sant Kabir Nagar", "Shahjahanpur", "Shamli", "Shravasti", "Siddharth Nagar", "Sitapur", "Sonbhadra", "Unnao", "Varanasi"}
+        self.assertEqual(set(CROP_ALIASES), current_crops)
+        self.assertEqual(set(DISTRICT_ALIASES), current_districts)
+        self.assertEqual(HINDI_NUMBER_ALIASES["सैंतीस"], 37)
+        self.assertEqual(HINDI_NUMBER_ALIASES["saitees"], 37)
+
     def test_ivr_recording_uses_the_shared_live_options_reply_path(self):
         from fastapi.testclient import TestClient
         from unittest.mock import patch

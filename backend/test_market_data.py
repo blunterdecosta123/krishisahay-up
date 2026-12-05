@@ -99,6 +99,19 @@ class MarketDataTests(unittest.TestCase):
         self.assertIn("Configure transport", comparison["estimate_basis"])
         self.assertEqual(market_data.latest_market_prices("potato", "Barabanki"), [])
 
+    def test_advisory_calculates_transport_and_net_from_configured_rate_card(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Kannuj", "Market": "Kannauj APMC", "Commodity": "Potato", "Arrival_Date": "03/12/2026", "Min_Price": "400", "Max_Price": "700", "Modal_Price": "550"}]
+        market_data.sync_agmarknet(fetcher=lambda _request, timeout: FakeResponse({"records": rows}))
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"TRANSPORT_SMALL_BASE_INR": "100", "TRANSPORT_SMALL_PER_KM_INR": "10"}, clear=False):
+            with patch("advisory.road_route_coordinates_km", return_value=12.4):
+                advisory = build_advisory(AdvisoryRequest(crop="potato", qty_quintals=10, district="Kannauj"))
+        comparison = advisory["official_price_comparisons"][0]
+        self.assertEqual(comparison["gross_revenue_inr"], 5500)
+        self.assertEqual(comparison["estimated_transport_inr"], 220)
+        self.assertEqual(comparison["estimated_net_inr"], 5280)
+        self.assertIn("Configured transport", comparison["estimate_basis"])
+
     def test_pilot_comparison_includes_official_rows_across_pilot_districts(self):
         rows = [
             {"State": "Uttar Pradesh", "District": district, "Market": f"{district} APMC", "Commodity": "Wheat", "Arrival_Date": "03/12/2026", "Min_Price": "2000", "Max_Price": "2600", "Modal_Price": str(price)}

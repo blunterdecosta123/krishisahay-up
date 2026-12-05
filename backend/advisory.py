@@ -107,7 +107,14 @@ def _transport_cost(qty: int, distance_km: int, own_vehicle: bool) -> int | None
     per_km = os.getenv(f"TRANSPORT_{tier}_PER_KM_INR", "").strip()
     if not base or not per_km:
         return None
-    return _round_cash(float(base) + distance_km * float(per_km))
+    try:
+        base_inr = float(base)
+        per_km_inr = float(per_km)
+    except ValueError:
+        return None
+    if base_inr < 0 or per_km_inr < 0:
+        return None
+    return _round_cash(base_inr + distance_km * per_km_inr)
 
 
 def _observed_price_trend(rows: list[dict]) -> dict:
@@ -205,6 +212,7 @@ def _official_price_comparisons(request: AdvisoryRequest, rows: list[dict] | Non
         item["gross_revenue_inr"] = _round_cash(gross)
         if transport is not None:
             item["estimated_transport_inr"] = transport
+            item["estimated_net_inr"] = _round_cash(gross - transport)
             item["estimate_basis"] = "Configured transport rate card; mandi/loading/storage fees are excluded until verified rates are configured."
         else:
             item["estimate_basis"] = "Official gross only. Configure transport rates and obtain local fee quotes before comparing net proceeds."

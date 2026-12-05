@@ -32,5 +32,23 @@ services:
         sync: false
       - key: META_WHATSAPP_PHONE_NUMBER_ID
         sync: false
+      # Operator-approved rate card. Net estimates stay unavailable until these
+      # are set in the Render service environment.
+      - key: TRANSPORT_SMALL_BASE_INR
+        sync: false
+      - key: TRANSPORT_SMALL_PER_KM_INR
+        sync: false
+      - key: TRANSPORT_MEDIUM_BASE_INR
+        sync: false
+      - key: TRANSPORT_MEDIUM_PER_KM_INR
+        sync: false
+      - key: TRANSPORT_LARGE_BASE_INR
+        sync: false
+      - key: TRANSPORT_LARGE_PER_KM_INR
+        sync: false
+      - key: TRANSPORT_OWN_VEHICLE_BASE_INR
+        sync: false
+      - key: TRANSPORT_OWN_VEHICLE_PER_KM_INR
+        sync: false
       - key: ALLOWED_ORIGINS
         value: http://localhost:4173,https://krishi-sahay-up.decentisle512.chatgpt.site,https://krishisahay-up-1.onrender.com

@@ -34,7 +34,18 @@ The backend reads secrets from `backend/.env`; use `.env.example` as a template.
 
 ## Data limits
 
-No illustrative prices, arrivals, trends, distress counts, mandi counts, or farmer-query totals are substituted. A price comparison is not a live buyer quote. A net proceeds amount is not produced because verified local fees, spoilage costs, and an operator-approved transport rate card are not configured. The current MVP can show the official gross value and verified route distance only.
+No illustrative prices, arrivals, trends, distress counts, mandi counts, or farmer-query totals are substituted. A price comparison is not a live buyer quote. Net proceeds remain unavailable until an operator-approved transport rate card is configured. Even then, the net figure excludes mandi, loading, storage, spoilage, and buyer-specific fees until those are independently verified.
+
+## Transport rate card
+
+Configure these backend environment variables with approved rupee amounts before relying on the transport and net-estimate columns:
+
+- `TRANSPORT_SMALL_BASE_INR` and `TRANSPORT_SMALL_PER_KM_INR` for loads of 1–10 quintals.
+- `TRANSPORT_MEDIUM_BASE_INR` and `TRANSPORT_MEDIUM_PER_KM_INR` for loads of 11–25 quintals.
+- `TRANSPORT_LARGE_BASE_INR` and `TRANSPORT_LARGE_PER_KM_INR` for loads of 26–200 quintals.
+- `TRANSPORT_OWN_VEHICLE_BASE_INR` and `TRANSPORT_OWN_VEHICLE_PER_KM_INR` when the farmer selects own vehicle.
+
+For every routed official mandi report, the app calculates `gross = official modal price × quintals`, `transport = base + (road km × per-km rate)`, and `net estimate = gross − transport`. It deliberately does not supply default transport prices.
 
 Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use district-center proxies. OSRM routing uses OpenStreetMap road data. Device coordinates are sent for the current route request and are not saved by this app.
 

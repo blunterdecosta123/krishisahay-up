@@ -129,7 +129,9 @@ def _option_value(transcript: str, options: list[dict[str, str]], aliases: dict[
     return best_key
 
 
-def extract_slots(text: str, *, crops: list[dict[str, str]], districts: list[dict[str, str]]) -> dict[str, Any]:
+def extract_slots(
+    text: str, *, crops: list[dict[str, str]], districts: list[dict[str, str]], known_slots: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Extract bilingual fields against the current official Agmarknet options."""
     normalized = _normalize(text)
     result: dict[str, Any] = {}
@@ -139,7 +141,12 @@ def extract_slots(text: str, *, crops: list[dict[str, str]], districts: list[dic
         result["crop"] = crop
     if district:
         result["district"] = district
-    quantity = _quantity_value(text, normalized, have_crop=bool(crop), have_district=bool(district))
+    known_slots = known_slots or {}
+    quantity = _quantity_value(
+        text, normalized,
+        have_crop=bool(crop or known_slots.get("crop")),
+        have_district=bool(district or known_slots.get("district")),
+    )
     if quantity is not None:
         result["qty_quintals"] = quantity
     return result

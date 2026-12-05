@@ -25,13 +25,16 @@ from session_store import (
     SessionStoreUnavailable,
     analytics_store_status,
     anonymized_signal_summary,
+    clear_channel_context,
     create_session,
     claim_whatsapp_message,
     complete_whatsapp_message,
     get_session,
+    get_channel_context,
     record_anonymized_signal,
     release_whatsapp_message,
     session_store_status,
+    save_channel_context,
     update_session,
 )
 from sarvam import SpeechProviderUnavailable, synthesize
@@ -142,19 +145,39 @@ def _record_signal(channel: str, slots: dict[str, object], *, complete: bool) ->
         print(f"Anonymized signal unavailable: {type(exc).__name__}")
 
 
-def _channel_reply(transcript: str, *, channel: str) -> str:
+def _channel_reply(transcript: str, *, channel: str, conversation_id: str | None = None) -> str:
     try:
         options = market_options()
     except Exception:
         # We do not guess an option if the official live selector catalogue is unavailable.
         options = {"crops": [], "districts": []}
-    slots = extract_slots(transcript, crops=options["crops"], districts=options["districts"])
+    prior_slots: dict[str, object] = {}
+    if conversation_id:
+        try:
+            prior_slots = get_channel_context(channel, conversation_id)
+        except (SessionStoreUnavailable, ValueError):
+            pass
+    slots = {
+        **prior_slots,
+        **extract_slots(transcript, crops=options["crops"], districts=options["districts"], known_slots=prior_slots),
+    }
     missing = missing_slots(slots)
     _record_signal(channel, slots, complete=not missing)
     if missing:
+        if conversation_id:
+            try:
+                save_channel_context(channel, conversation_id, slots)
+            except (SessionStoreUnavailable, ValueError):
+                pass
         labels = {"crop": "फसल", "qty_quintals": "कितने क्विंटल", "district": "जिला"}
         return "कृपया यह जानकारी भी भेजें: " + ", ".join(labels[field] for field in missing) + "।"
-    return concise_hindi_reply(build_advisory(AdvisoryRequest(**slots)))
+    reply = concise_hindi_reply(build_advisory(AdvisoryRequest(**slots)))
+    if conversation_id:
+        try:
+            clear_channel_context(channel, conversation_id)
+        except (SessionStoreUnavailable, ValueError):
+            pass
+    return reply
 
 MAX_SESSIONS = int(os.getenv("MAX_VOICE_SESSIONS", "8"))
 MAX_SESSION_SECONDS = int(os.getenv("MAX_VOICE_SESSION_SECONDS", "60"))
@@ -305,7 +328,7 @@ async def whatsapp_incoming(request: Request):
                 transcript = transcribe_audio(audio, filename="whatsapp-voice-note", content_type=mime_type)
             else:
                 transcript = message["content"]
-            send_text(message["from"], _channel_reply(transcript, channel="whatsapp"))
+            send_text(message["from"], _channel_reply(transcript, channel="whatsapp", conversation_id=message["from"]))
         except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
             # The reply was not delivered, so allow Meta's retry to claim this ID again.
             try:

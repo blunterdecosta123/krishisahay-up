@@ -325,18 +325,30 @@ class MarketDataTests(unittest.TestCase):
     def test_hindi_crop_district_and_quantity_aliases_use_live_official_options(self):
         from channel_helpers import extract_slots, missing_slots
         options = {
-            "crops": [{"key": "groundnut", "label": "Groundnut"}, {"key": "onion", "label": "Onion"}],
-            "districts": [{"key": "Badaun", "label": "Badaun"}, {"key": "Barabanki", "label": "Barabanki"}],
+            "crops": [{"key": "groundnut", "label": "Groundnut"}, {"key": "onion", "label": "Onion"}, {"key": "wheat", "label": "Wheat"}],
+            "districts": [{"key": "Badaun", "label": "Badaun"}, {"key": "Barabanki", "label": "Barabanki"}, {"key": "Agra", "label": "Agra"}],
         }
         cases = (
             ("मेरे पास सैंतीस क्विंटल मूंगफली है बदायूँ में", {"crop": "groundnut", "district": "Badaun", "qty_quintals": 37}),
             ("mere paas saitees quintal mungfali hai badaun mein", {"crop": "groundnut", "district": "Badaun", "qty_quintals": 37}),
             ("मेरे पास पाँच क्विंटल प्याज़ है बाराबंकी में", {"crop": "onion", "district": "Barabanki", "qty_quintals": 5}),
+            ("mere pass anthawan quintal gehun hai agra mein", {"crop": "wheat", "district": "Agra", "qty_quintals": 58}),
         )
         for spoken_request, expected in cases:
             slots = extract_slots(spoken_request, crops=options["crops"], districts=options["districts"])
             self.assertEqual(missing_slots(slots), [], spoken_request)
             self.assertEqual(slots, expected)
+
+    def test_whatsapp_context_merges_a_follow_up_quantity_without_saving_identity_or_text(self):
+        from unittest.mock import patch
+        import main
+        options = {"crops": [{"key": "wheat", "label": "Wheat"}], "districts": [{"key": "Agra", "label": "Agra"}]}
+        with patch("main.market_options", return_value=options), \
+             patch("main.get_channel_context", return_value={"crop": "wheat", "district": "Agra"}), \
+             patch("main.clear_channel_context"), \
+             patch("main.build_advisory", return_value={"slots": {"crop_label": "Gehu"}, "recommendation": {"action": "data_unavailable"}}):
+            reply = main._channel_reply("anthawan", channel="whatsapp", conversation_id="private-sender")
+        self.assertIn("Gehu", reply)
 
     def test_bilingual_lexicon_covers_every_current_live_crop_and_district(self):
         from voice_lexicon import CROP_ALIASES, DISTRICT_ALIASES, HINDI_NUMBER_ALIASES
@@ -346,6 +358,7 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(set(DISTRICT_ALIASES), current_districts)
         self.assertEqual(HINDI_NUMBER_ALIASES["सैंतीस"], 37)
         self.assertEqual(HINDI_NUMBER_ALIASES["saitees"], 37)
+        self.assertEqual(HINDI_NUMBER_ALIASES["anthawan"], 58)
 
     def test_ivr_recording_uses_the_shared_live_options_reply_path(self):
         from fastapi.testclient import TestClient

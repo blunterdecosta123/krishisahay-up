@@ -99,6 +99,40 @@ def _whatsapp_message_key(message_id: str) -> str:
     return f"krishisahay:whatsapp:dedupe:{digest}"
 
 
+def _channel_context_key(channel: str, sender_id: str) -> str:
+    """Address a short-lived conversation by a hash, never a phone number."""
+    if channel not in {"whatsapp"} or not sender_id or len(sender_id) > 512:
+        raise ValueError("Invalid channel conversation identifier")
+    digest = hashlib.sha256(f"{channel}:{sender_id}".encode("utf-8")).hexdigest()
+    return f"krishisahay:{channel}:context:{digest}"
+
+
+def get_channel_context(channel: str, sender_id: str) -> dict[str, Any]:
+    """Return only short-lived extracted slots; raw messages and numbers are absent."""
+    raw = _command(["GET", _channel_context_key(channel, sender_id)])
+    if raw is None:
+        return {}
+    try:
+        state = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    slots = state.get("slots") if isinstance(state, dict) else None
+    return slots if isinstance(slots, dict) else {}
+
+
+def save_channel_context(channel: str, sender_id: str, slots: dict[str, Any]) -> None:
+    """Keep incomplete-channel slots for one normal session duration."""
+    _url, _token, ttl = _settings()
+    allowed = {key: slots[key] for key in ("crop", "district", "qty_quintals") if key in slots}
+    state = {"slots": allowed, "updated_at": datetime.now(timezone.utc).isoformat()}
+    _command(["SET", _channel_context_key(channel, sender_id), json.dumps(state, separators=(",", ":")), "EX", str(ttl)])
+
+
+def clear_channel_context(channel: str, sender_id: str) -> None:
+    """Remove the short-lived slot state as soon as an advisory is produced."""
+    _command(["DEL", _channel_context_key(channel, sender_id)])
+
+
 def claim_whatsapp_message(message_id: str) -> str | None:
     """Atomically claim a webhook message, returning a private lease or ``None`` if seen.
 

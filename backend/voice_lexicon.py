@@ -52,4 +52,12 @@ HINDI_CARDINALS = (
     "", "एक", "दो", "तीन", "चार", "पांच", "छह", "सात", "आठ", "नौ", "दस", "ग्यारह", "बारह", "तेरह", "चौदह", "पंद्रह", "सोलह", "सत्रह", "अठारह", "उन्नीस", "बीस", "इक्कीस", "बाईस", "तेईस", "चौबीस", "पच्चीस", "छब्बीस", "सत्ताईस", "अट्ठाईस", "उनतीस", "तीस", "इकतीस", "बत्तीस", "तैंतीस", "चौंतीस", "पैंतीस", "छत्तीस", "सैंतीस", "अड़तीस", "उनतालीस", "चालीस", "इकतालीस", "बयालीस", "तैंतालीस", "चवालीस", "पैंतालीस", "छियालीस", "सैंतालीस", "अड़तालीस", "उनचास", "पचास", "इक्यावन", "बावन", "तिरपन", "चौवन", "पचपन", "छप्पन", "सत्तावन", "अट्ठावन", "उनसठ", "साठ", "इकसठ", "बासठ", "तिरसठ", "चौंसठ", "पैंसठ", "छियासठ", "सड़सठ", "अड़सठ", "उनहत्तर", "सत्तर", "इकहत्तर", "बहत्तर", "तिहत्तर", "चौहत्तर", "पचहत्तर", "छिहत्तर", "सतहत्तर", "अठहत्तर", "उन्नासी", "अस्सी", "इक्यासी", "बयासी", "तिरासी", "चौरासी", "पचासी", "छियासी", "सतासी", "अट्ठासी", "नवासी", "नब्बे", "इक्यानवे", "बानवे", "तिरानवे", "चौरानवे", "पंचानवे", "छियानवे", "सत्तानवे", "अट्ठानवे", "निन्यानवे", "सौ",
 )
 HINDI_NUMBER_ALIASES = {word: number for number, word in enumerate(HINDI_CARDINALS) if word}
-HINDI_NUMBER_ALIASES.update({"पाँच": 5, "छः": 6, "saitees": 37, "saintees": 37, "saintees": 37})
+ROMAN_HINDI_CARDINALS = (
+    "", "ek", "do", "teen", "char", "paanch", "cheh", "saat", "aath", "nau", "das", "gyarah", "barah", "terah", "chaudah", "pandrah", "solah", "satrah", "atharah", "unnis", "bees", "ikkees", "bais", "teis", "chaubees", "pachchees", "chhabbees", "sattais", "atthais", "untees", "tees", "ikatees", "battis", "taintees", "chauntees", "paintees", "chhatees", "saintees", "adtees", "untalis", "chalis", "iktalis", "bayalis", "taintalis", "chawalis", "paintalis", "chhiyalis", "saintalis", "adtalis", "unchaas", "pachaas", "ikyawan", "bawan", "tirpan", "chauwan", "pachpan", "chappan", "sattawan", "athawan", "unsath", "saath", "iksath", "basath", "tirsath", "chaunsath", "painsath", "chhiyasath", "sadsath", "adsath", "unhattar", "sattar", "ikhattar", "bahattar", "tihattar", "chauhattar", "pachhattar", "chihattar", "satahattar", "athhattar", "unasi", "assi", "ikyasi", "bayasi", "tirasi", "chaurasi", "pachasi", "chhiyasi", "satasi", "athasi", "navasi", "nabbe", "ikyanave", "baanave", "tiranave", "chauranave", "panchanave", "chhiyanave", "sattanave", "athanave", "ninyanave", "sau",
+)
+HINDI_NUMBER_ALIASES.update({word: number for number, word in enumerate(ROMAN_HINDI_CARDINALS) if word})
+HINDI_NUMBER_ALIASES.update({
+    "पाँच": 5, "छः": 6, "chaar": 4, "panch": 5, "chhah": 6,
+    "aath": 8, "nau": 9, "saitees": 37, "saintees": 37,
+    "saintees": 37, "aththawan": 58, "anthawan": 58,
+})

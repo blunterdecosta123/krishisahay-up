@@ -270,7 +270,7 @@ voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('lis
 renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConsole();
 
 const revealObserver=window.IntersectionObserver?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08}):null;
-if(!window.gsap||!window.ScrollTrigger)document.querySelectorAll('.reveal').forEach(element=>revealObserver?.observe(element));
+function startFallbackMotion(){document.body.classList.add('motion-fallback');document.querySelectorAll('.reveal').forEach(element=>revealObserver?.observe(element));}
 
 const navObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const id=entry.target.id;if(['overview','advisory','distress','freshness'].includes(id)){document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.view===id));document.getElementById('crumbTitle').textContent=({overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'})[id];}}}),{rootMargin:'-25% 0px -65% 0px'});
 ['overview','advisory','distress','freshness'].forEach(id=>navObserver.observe(document.getElementById(id)));
@@ -281,7 +281,7 @@ function drawParticles(){const rect=canvas.getBoundingClientRect();ctx.clearRect
 if(ctx){resizeParticles();drawParticles();window.addEventListener('resize',resizeParticles);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(animFrame);else drawParticles();});}
 
 function initMotion(){
-  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!window.gsap||!window.ScrollTrigger)return;
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!window.gsap||!window.ScrollTrigger){startFallbackMotion();return;}
   gsap.registerPlugin(ScrollTrigger);
   document.body.classList.add('gsap-ready');
   const appear=(target,trigger,from={opacity:0,y:42,filter:'blur(7px)'},options={})=>gsap.fromTo(target,from,{opacity:1,y:0,filter:'blur(0px)',duration:.86,ease:'power3.out',overwrite:'auto',scrollTrigger:{trigger,start:'top 86%',toggleActions:'play none none reverse',...options}});

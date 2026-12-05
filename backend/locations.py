@@ -1,4 +1,4 @@
-"""UP pilot mandi pins and OSRM route estimates.
+"""Curated UP mandi pins and OSRM route estimates.
 
 The curated APMC pins are from Bhuvan Mandis (via the public Indian facilities
 release `agriculture`, retrieved 2026-12-03; the release's source metadata is
@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 import certifi
 
-# (longitude, latitude), OpenStreetMap place centroids for pilot districts.
+# (longitude, latitude), OpenStreetMap place centroids currently curated for routing.
 DISTRICT_CENTERS = {
     "Barabanki": (81.1948375, 26.9274097),
     "Lucknow": (80.9346001, 26.8381),
@@ -46,7 +46,7 @@ _TLS = ssl.create_default_context(cafile=certifi.where())
 
 
 def mandi_coordinates(market_name: str) -> tuple[float, float] | None:
-    """Match known pilot APMC market names to curated Bhuvan points."""
+    """Match known APMC market names to curated Bhuvan points."""
     name = market_name.casefold().replace("(apmc)", "").replace("apmc", "").strip()
     # Prefer longer names first so e.g. Chhibramau is not reduced to Kannauj.
     for alias in sorted(MANDI_PINS, key=len, reverse=True):

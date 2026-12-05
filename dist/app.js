@@ -1,4 +1,7 @@
 const cropNames = {potato:'Aloo', wheat:'Gehu', paddy:'Dhaan', mustard:'Sarson', onion:'Pyaaz'};
+let availableCrops=[];
+let availableDistricts=[];
+function cropLabel(crop){return cropNames[crop]||availableCrops.find(item=>item.key===crop)?.label||String(crop||'').replaceAll('-',' ').replace(/\b\w/g,char=>char.toUpperCase());}
 let currentAlerts=[];
 let lastAdvisory=null;
 let toastTimer;
@@ -23,21 +26,21 @@ function renderAlerts(filter='All',top=false){
   });
 }
 function renderDistricts(){
-  const counts=Object.fromEntries(['Barabanki','Lucknow','Kannauj','Varanasi','Prayagraj'].map(name=>[name,currentAlerts.filter(a=>a.district===name).length]));
+  const counts=Object.fromEntries(availableDistricts.map(item=>[item.key,currentAlerts.filter(a=>a.district===item.key).length]));
   const grid=document.getElementById('districtGrid');grid.replaceChildren();
   Object.entries(counts).forEach(([name,count])=>{const button=document.createElement('button');button.className=`district-tile ${count?'high':'low'}`;button.dataset.district=name;button.title=`Filter to ${name}`;button.innerHTML=`<strong>${name}</strong><small>${count} verified alert${count===1?'':'s'}</small>`;button.addEventListener('click',()=>{document.getElementById('alertFilter').value=name;renderAlerts(name);document.getElementById('alertQueue').scrollIntoView({behavior:'smooth',block:'center'});});grid.appendChild(button);});
 }
 function renderAdvisory(){
   const crop=document.getElementById('crop').value,district=document.getElementById('district').value,qtyField=document.getElementById('qty');
   const qty=qtyField.value?Math.max(1,Math.min(200,Number(qtyField.value)||1)):null;if(qty&&qtyField.value!==String(qty))qtyField.value=qty;
-  document.getElementById('resultTitle').textContent=qty?`${cropNames[crop]} · ${qty} quintal${qty===1?'':'s'}`:'No advisory yet';
+  document.getElementById('resultTitle').textContent=qty?`${cropLabel(crop)} · ${qty} quintal${qty===1?'':'s'}`:'No advisory yet';
   document.getElementById('resultLocation').textContent=`${district}, Uttar Pradesh`;
   if(!lastAdvisory){document.getElementById('recommendation').textContent='Generate an advisory to check official reports';document.getElementById('recommendationText').textContent='No local sample prices or forecast are substituted.';document.getElementById('officialPricePanel').hidden=true;document.getElementById('guardrailNote').hidden=true;document.getElementById('procurementNote').hidden=true;}
   return {crop,qty,district,best:lastAdvisory?.best_mandi,rows:lastAdvisory?.ranked_mandis||[],signal:lastAdvisory?.trend};
 }
 async function renderTrend(crop,toast=false){
-  const names={potato:'Potato',wheat:'Wheat',paddy:'Paddy',mustard:'Mustard',onion:'Onion'};const button=document.getElementById('trendCropBtn');
-  button.dataset.crop=crop;button.setAttribute('aria-label',`Selected crop: ${names[crop]}`);button.innerHTML=`${names[crop]} <span>⌄</span>`;
+  const button=document.getElementById('trendCropBtn'),name=cropLabel(crop);
+  button.dataset.crop=crop;button.setAttribute('aria-label',`Selected crop: ${name}`);button.innerHTML=`${name} <span>⌄</span>`;
   document.querySelector('.trend-status').textContent='Loading imported history…';document.querySelector('.trend-change').textContent='—';document.querySelector('.trend-sub').textContent='Historical price movement is not a forecast.';
   document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
   const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
@@ -51,7 +54,7 @@ function applyTrend(trend){
 }
 function drawPriceHistory(series){
   const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill');
-  if(series.length<2){document.querySelector('.trend-status').textContent=series.length?'One dated report':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?'A second reporting date is needed to show movement.':'No imported reports for this crop in the five-district pilot.';return;}
+  if(series.length<2){document.querySelector('.trend-status').textContent=series.length?'One dated report':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?'A second reporting date is needed to show movement.':'No imported Agmarknet report for this commodity in Uttar Pradesh.';return;}
   const prices=series.map(item=>Number(item.modal_price_inr_per_quintal)),low=Math.min(...prices),high=Math.max(...prices),span=Math.max(1,high-low);
   const points=prices.map((value,index)=>`${Math.round(index*600/(prices.length-1))},${Math.round(145-(value-low)/span*120)}`);
   const path=`M ${points.join(' L ')}`;line.setAttribute('d',path);fill.setAttribute('d',`${path} L 600,160 L 0,160 Z`);
@@ -117,13 +120,13 @@ function renderProcurementGuidance(procurement){
 function renderOfficialMarketPrices(rows,note,slots){
   const panel=document.getElementById('officialPricePanel');panel.replaceChildren();panel.hidden=false;
   const heading=document.createElement('div');heading.className='official-price-heading';
-  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP mandi prices · pilot comparison';title.appendChild(strong);
-  const sub=document.createElement('small');sub.textContent=`${cropNames[slots.crop]} · Five-district pilot · ${slots.qty_quintals} quintals · Agmarknet / data.gov.in`;title.appendChild(sub);heading.appendChild(title);
+  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP mandi prices';title.appendChild(strong);
+  const sub=document.createElement('small');sub.textContent=`${cropLabel(slots.crop)} · Uttar Pradesh · ${slots.qty_quintals} quintals · Agmarknet 2.0`;title.appendChild(sub);heading.appendChild(title);
   const pill=document.createElement('span');pill.className='official-source-pill';pill.textContent='Official market reports';heading.appendChild(pill);panel.appendChild(heading);
   const warning=document.createElement('p');warning.className='official-price-note';warning.textContent=(note||'Official reports are only shown after import.')+' Mandi pins: ';const bhuvanCredit=document.createElement('a');bhuvanCredit.href='https://bhuvan.nrsc.gov.in/';bhuvanCredit.target='_blank';bhuvanCredit.rel='noreferrer';bhuvanCredit.textContent='Bhuvan / NRSC (approximate)';warning.appendChild(bhuvanCredit);warning.append(' · Roads: ');const osmCredit=document.createElement('a');osmCredit.href='https://www.openstreetmap.org/copyright';osmCredit.target='_blank';osmCredit.rel='noreferrer';osmCredit.textContent='© OpenStreetMap contributors';warning.appendChild(osmCredit);panel.appendChild(warning);
-  if(!rows.length){const empty=document.createElement('p');empty.className='official-price-empty';empty.textContent=note||`No official ${cropNames[slots.crop]} report is archived in the five-district UP pilot.`;panel.appendChild(empty);return;}
+  if(!rows.length){const empty=document.createElement('p');empty.className='official-price-empty';empty.textContent=note||`No official ${cropLabel(slots.crop)} report is currently archived for Uttar Pradesh.`;panel.appendChild(empty);return;}
   const wrap=document.createElement('div');wrap.className='official-price-table-wrap';const table=document.createElement('table');table.className='official-price-table';const thead=document.createElement('thead');const headRow=document.createElement('tr');
-  ['Official mandi','Road km*','Modal ₹/q','Transport','Net estimate','Report date'].forEach(label=>{const th=document.createElement('th');th.textContent=label;headRow.appendChild(th);});thead.appendChild(headRow);table.appendChild(thead);
+  ['Official mandi','Road km*','Official ₹/q','Transport','Net estimate','Report date'].forEach(label=>{const th=document.createElement('th');th.textContent=label;headRow.appendChild(th);});thead.appendChild(headRow);table.appendChild(thead);
   const tbody=document.createElement('tbody');rows.forEach((row,index)=>{const tr=document.createElement('tr');const freshness=row.freshness==='stale'?'Stale · ':'';const distance=row.road_distance_km==null?'Unavailable':`${row.road_distance_km} km`;const transport=row.estimated_transport_inr==null?'—':inr(row.estimated_transport_inr);const net=row.estimated_net_inr==null?'—':inr(row.estimated_net_inr);const values=[`${row.market} · ${row.district}`,distance,`${inr(row.modal_price_inr_per_quintal)}/q`,transport,net,freshness+formatReportedAt(row.reported_on)];values.forEach((value,column)=>{const td=document.createElement('td');td.textContent=value;if(index===0&&column===0&&row.estimated_net_inr!=null){const badge=document.createElement('span');badge.className='best-pill';badge.textContent='Best est.';td.append(' ',badge);}tr.appendChild(td);});tbody.appendChild(tr);});table.appendChild(tbody);wrap.appendChild(table);panel.appendChild(wrap);
 }
 async function requestBackendAdvisory(){
@@ -145,16 +148,23 @@ document.getElementById('useLocation').addEventListener('click',()=>{
 document.getElementById('clearLocation').addEventListener('click',()=>{farmerCoordinates=null;document.getElementById('originStatus').textContent='Optional: use your device location for this query.';document.getElementById('clearLocation').hidden=true;});
 document.getElementById('runQuery').addEventListener('click',async()=>{try{const data=await requestBackendAdvisory();showToast(data?.official_price_comparisons?.length?`Loaded ${data.official_price_comparisons.length} official price observations.`:data?.recommendation?.reason||'No nearby official observation is available.');}catch(error){showToast('Could not reach the advisory service. No sample prices were substituted.');}document.getElementById('resultPanel').scrollIntoView({behavior:'smooth',block:'center'});});
 document.getElementById('alertFilter').addEventListener('change',event=>renderAlerts(event.target.value));
-document.getElementById('trendCropBtn').addEventListener('click',()=>{const crops=['potato','wheat','paddy','mustard','onion'];const current=document.getElementById('trendCropBtn').dataset.crop||'potato';const next=crops[(crops.indexOf(current)+1)%crops.length];document.getElementById('crop').value=next;renderAdvisory();renderTrend(next,true);});
+document.getElementById('trendCropBtn').addEventListener('click',()=>{const crops=availableCrops.map(item=>item.key);if(!crops.length)return;const current=document.getElementById('trendCropBtn').dataset.crop||crops[0];const next=crops[(crops.indexOf(current)+1)%crops.length];document.getElementById('crop').value=next;renderAdvisory();renderTrend(next,true);});
 document.getElementById('syncButton').addEventListener('click',async()=>{const button=document.getElementById('syncButton');button.disabled=true;try{await refreshConsole();showToast('Feed status refreshed.');}catch(error){showToast('Could not reach market data status.');}finally{button.disabled=false;}});
 document.getElementById('exportCsv').addEventListener('click',()=>{if(!currentAlerts.length){showToast('There are no verified alerts to export.');return;}const rows=[['District','Crop','Mandi','Modal price (INR/q)','Official reference (INR/q)','Gap %','Severity','Reporting date','Source'],...currentAlerts.map(a=>[a.district,a.crop,a.market,a.modal_price_inr_per_quintal,a.reference_floor_inr_per_quintal,a.gap_pct,a.severity,a.reported_on,a.source])];const csv=rows.map(row=>row.map(value=>{let text=String(value??'');if(/^[=+@\-]/.test(text))text=`'${text}`;return `"${text.replaceAll('"','""')}"`;}).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krishisahay-up-verified-alerts.csv';a.click();URL.revokeObjectURL(url);showToast('Verified alert summary exported.');});
 document.getElementById('speakBtn').addEventListener('click',async()=>{if(!lastAdvisory?.best_mandi){showToast('A spoken price summary is unavailable without an official observation.');return;}const apiBase=getApiBase();if(!apiBase){showToast('Audio replies are not connected on this hosted preview yet.');return;}const button=document.getElementById('speakBtn');const {slots,best_mandi:best}=lastAdvisory;const message=`${slots.crop_label} के लिए ${best.name} की रिपोर्ट ${formatReportedAt(best.reported_at)} की है। दर्ज भाव ${best.modal_price_inr_per_quintal} रुपये प्रति क्विंटल है। जाने से पहले आज का खरीदार भाव और ढुलाई खर्च पक्का करें।`;button.disabled=true;button.textContent='Generating audio…';try{const response=await fetch(`${apiBase}/api/v1/voice/synthesize`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:message,language_code:'hi-IN'})});if(!response.ok)throw new Error('audio unavailable');const blob=await response.blob();const url=URL.createObjectURL(blob);const audio=new Audio(url);audio.addEventListener('ended',()=>URL.revokeObjectURL(url),{once:true});audio.addEventListener('error',()=>{URL.revokeObjectURL(url);showToast('Could not play the audio reply.');},{once:true});await audio.play();showToast('Playing Sarvam Hindi audio reply.');}catch(error){showToast('Could not generate the audio reply.');}finally{button.disabled=false;button.textContent='Listen to the summary';}});
+function populateOfficialOptions(options){
+  availableCrops=Array.isArray(options.crops)?options.crops:[];availableDistricts=Array.isArray(options.districts)?options.districts:[];
+  const replaceOptions=(element,items,selected,label)=>{const prior=element.value;element.replaceChildren();items.forEach(item=>{const option=document.createElement('option');option.value=item.key;option.textContent=item.label;element.appendChild(option);});element.disabled=!items.length;if(items.length)element.value=items.some(item=>item.key===prior)?prior:(items.some(item=>item.key===selected)?selected:items[0].key);};
+  replaceOptions(document.getElementById('crop'),availableCrops,'potato');
+  replaceOptions(document.getElementById('district'),availableDistricts,'Barabanki');
+  const filter=document.getElementById('alertFilter'),current=filter.value;filter.replaceChildren();const all=document.createElement('option');all.value='All';all.textContent='All districts';filter.appendChild(all);availableDistricts.forEach(item=>{const option=document.createElement('option');option.value=item.key;option.textContent=item.label;filter.appendChild(option);});filter.value=availableDistricts.some(item=>item.key===current)?current:'All';
+}
 async function refreshConsole(){
   const apiBase=getApiBase();if(!apiBase)return;
   try{
-    const [statusResponse,alertResponse,signalsResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`),fetch(`${apiBase}/api/v1/analytics/signals?days=7`)]);
-    if(!statusResponse.ok||!alertResponse.ok)throw new Error('console data unavailable');
-    const status=await statusResponse.json(),alertData=await alertResponse.json(),signals=signalsResponse.ok?await signalsResponse.json():null;currentAlerts=alertData.alerts||[];
+    const [statusResponse,alertResponse,signalsResponse,optionsResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`),fetch(`${apiBase}/api/v1/analytics/signals?days=7`),fetch(`${apiBase}/api/v1/market/options`)]);
+    if(!statusResponse.ok||!alertResponse.ok||!optionsResponse.ok)throw new Error('console data unavailable');
+    const status=await statusResponse.json(),alertData=await alertResponse.json(),signals=signalsResponse.ok?await signalsResponse.json():null,options=await optionsResponse.json();populateOfficialOptions(options);currentAlerts=alertData.alerts||[];
     document.getElementById('statMarkets').textContent=Number(status.stored_up_markets||0).toLocaleString('en-IN');
     document.getElementById('statFresh').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
     document.getElementById('statFreshNote').textContent=`${Number(status.fresh_up_records||0)} fresh · ${Number(status.stale_up_records||0)} stale records`;
@@ -173,7 +183,7 @@ async function refreshConsole(){
     document.getElementById('marketSourceState').textContent=status.stored_up_records?`${Number(status.stored_up_records).toLocaleString('en-IN')} records archived`:'Waiting for import';
     document.getElementById('dataBadge').lastChild.textContent=status.stored_up_records?' Official UP data':' No imported data';
     document.getElementById('updatedLabel').textContent=status.last_sync?.finished_at?`Last import · ${formatReportedAt(status.last_sync.finished_at)}`:'Waiting for imported records';
-    renderTopAlerts();renderAlerts(document.getElementById('alertFilter').value);renderDistricts();
+    renderTopAlerts();renderAlerts(document.getElementById('alertFilter').value);renderDistricts();renderAdvisory();if(availableCrops.length)renderTrend(document.getElementById('crop').value);
   }catch(error){document.getElementById('dataBadge').lastChild.textContent=' Backend unavailable';}
 }
 const voiceButton=document.getElementById('voiceBtn');
@@ -210,7 +220,7 @@ function applyTranscriptSlots(transcript){
   const normalized=lower.replace(/[०-९]/g,char=>String('०१२३४५६७८९'.indexOf(char)));
   const qtyMatch=normalized.match(/\b(\d{1,3})\s*(?:quintal|q|क्विंटल)/);
   if(qtyMatch)document.getElementById('qty').value=qtyMatch[1];
-  ['Barabanki','Lucknow','Kannauj','Varanasi','Prayagraj'].forEach(d=>{if(lower.includes(d.toLowerCase()))document.getElementById('district').value=d;});
+  availableDistricts.forEach(({key})=>{if(lower.includes(key.toLowerCase()))document.getElementById('district').value=key;});
   renderAdvisory();
 }
 async function startVoiceCapture(){
@@ -247,7 +257,7 @@ async function startVoiceCapture(){
 }
 voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('listening'))stopVoiceCapture('Microphone stopped. You can edit the transcript.');else startVoiceCapture();});
 
-renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();renderTrend('potato');refreshConsole();
+renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConsole();
 
 const revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08});
 document.querySelectorAll('.reveal').forEach(element=>revealObserver.observe(element));

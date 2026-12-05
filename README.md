@@ -1,6 +1,6 @@
 # KrishiSahay UP
 
-An Uttar Pradesh farmer advisory and Mandi Parishad pilot. Farmer recommendations, prices, charts, freshness indicators, and alerts are derived from imported official reports or shown as unavailable. The app does not fill gaps with fabricated market data.
+An Uttar Pradesh farmer advisory and Mandi Parishad workspace. Farmer recommendations, prices, charts, freshness indicators, and alerts are derived from imported official reports or shown as unavailable. The app does not fill gaps with fabricated market data.
 
 ## Run locally
 
@@ -21,11 +21,11 @@ The backend reads secrets from `backend/.env`; use `.env.example` as a template.
 
 ## Connected features
 
-- Farmer query simulator for potato, wheat, paddy, mustard, and onion in the five pilot districts.
+- Farmer query simulator whose crop and district selectors are populated from the current official Uttar Pradesh import.
 - Sarvam realtime speech transcription through a backend proxy. Farmers review the transcript before generating an advisory.
 - Sarvam Bulbul text-to-speech endpoint for a short Hindi response audio clip; keys remain server-side.
 - Short-lived Redis session APIs for IVR and WhatsApp slot collection. They store only advisory slots and conversation step, never phone numbers, raw audio, or transcripts.
-- Agmarknet/data.gov.in UP price import, SQLite archive, source reporting dates, and freshness status.
+- Direct Agmarknet 2.0 UP market import, durable Redis archive, source reporting dates, and freshness status.
 - Official mandi price comparisons routed from the selected district or optional device location. Only routes verified within the selected radius are included.
 - Historical price movement from imported observations. This is not a forecast. Arrival tonnage is used only if the feed supplies it.
 - Dated, linked central MSP references and published UP paddy policy links. Live procurement center availability and farmer eligibility are not connected.
@@ -41,6 +41,7 @@ Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use distr
 ## Market data API
 
 - `GET /api/v1/market/status` reports configured feed and archived-record freshness.
+- `GET /api/v1/market/options` returns every commodity and district represented by the imported Agmarknet UP records.
 - `GET /api/v1/market/history?commodity=potato` returns imported daily history and measured week-over-week movement (no forecast).
 - `GET /api/v1/mandis/compare?crop=potato&qty=10&district=Barabanki&radius_km=60` returns verified routes and official reports.
 - `GET /api/v1/govt/distress` returns signals supported by imported reports and official MSP references.
@@ -49,7 +50,7 @@ Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use distr
 - `POST /api/v1/voice/synthesize` returns Sarvam-generated WAV response audio.
 - `POST`, `GET`, and `PATCH /api/v1/sessions` manage privacy-limited Redis session state; `GET /api/v1/sessions/status` reports configuration only.
 
-Configure `DATA_GOV_API_KEY` and a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable feed imports. The importer validates UP state, pilot crops, price ranges, and reporting dates before storing records in SQLite. Set `MARKET_DB_PATH` to a persistent disk path in a hosted deployment.
+Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable scheduled imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback.
 
 ## Voice and external channels
 

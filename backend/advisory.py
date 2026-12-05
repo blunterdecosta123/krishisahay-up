@@ -1,17 +1,18 @@
-"""Deterministic UP pilot advisory rules over clearly labeled sample records."""
+"""Deterministic UP-wide advisory rules over imported official observations."""
 
 from datetime import datetime
 import math
 import os
-from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, model_validator
-from market_data import latest_market_prices, latest_pilot_market_prices, market_price_history
+from market_data import latest_market_prices, latest_up_market_prices, market_price_history
 from locations import DISTANCE_BASIS, DISTRICT_CENTERS, ROUTE_SOURCE, mandi_coordinates, road_route_coordinates_km
 
 
 IST = ZoneInfo("Asia/Kolkata")
+# These are retained only for known Hindi labels and linked MSP references. The
+# market importer itself accepts every crop and district present in Agmarknet.
 DISTRICTS = ("Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj")
 CROPS = ("potato", "wheat", "paddy", "mustard", "onion")
 CROP_LABELS = {
@@ -80,9 +81,9 @@ def procurement_guidance(crop: str) -> dict:
     }
 
 class AdvisoryRequest(BaseModel):
-    crop: Literal["potato", "wheat", "paddy", "mustard", "onion"]
+    crop: str = Field(min_length=1, max_length=100)
     qty_quintals: int = Field(ge=1, le=200)
-    district: Literal["Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj"]
+    district: str = Field(min_length=1, max_length=100)
     cold_storage: bool = False
     own_vehicle: bool = False
     radius_km: int = Field(default=60, ge=1, le=150)
@@ -161,16 +162,22 @@ def _round_cash(amount: float) -> int:
 
 def _official_price_comparisons(request: AdvisoryRequest) -> list[dict]:
     """Add location-aware routes and clearly provisional cost estimates."""
-    rows = latest_pilot_market_prices(request.crop)
+    rows = latest_up_market_prices(request.crop)
     comparisons = []
     origin = (
         (request.origin_longitude, request.origin_latitude)
         if request.origin_latitude is not None and request.origin_longitude is not None
-        else DISTRICT_CENTERS[request.district]
+        else DISTRICT_CENTERS.get(request.district)
     )
+    # We do not invent a district coordinate. Farmers outside the curated routing
+    # coverage still receive their own district's official observations.
+    if origin is None:
+        return []
     for row in rows:
         yard = mandi_coordinates(row["market"])
-        destination = yard or DISTRICT_CENTERS[row["district"]]
+        destination = yard or DISTRICT_CENTERS.get(row["district"])
+        if destination is None:
+            continue
         distance = road_route_coordinates_km(origin, destination)
         if yard:
             basis = "Farmer GPS" if request.origin_latitude is not None else "Origin district center"
@@ -199,7 +206,7 @@ def build_advisory(request: AdvisoryRequest) -> dict:
     qty = request.qty_quintals
     has_storage = request.cold_storage
     official_prices = latest_market_prices(request.crop, request.district)
-    pilot_observations = latest_pilot_market_prices(request.crop)
+    up_observations = latest_up_market_prices(request.crop)
     official_comparisons = _official_price_comparisons(request)
     ranked = [{
         "name": f"{row['market']}, {row['district']}",
@@ -216,7 +223,8 @@ def build_advisory(request: AdvisoryRequest) -> dict:
     trend = _observed_price_trend(market_price_history(request.crop))
     if not official_comparisons:
         action = "data_unavailable"
-        reason = (f"Official {CROP_LABELS[request.crop]} reports exist in the pilot, but no report has a verified road route within {request.radius_km} km of the selected origin. No sale or hold recommendation was generated." if pilot_observations else "No official price observation is archived for this crop in the UP pilot. No sale or hold recommendation was generated.")
+        crop_label = CROP_LABELS.get(request.crop, request.crop.replace("-", " ").title())
+        reason = (f"Official {crop_label} reports exist in Uttar Pradesh, but no report has a verified road route within {request.radius_km} km of the selected origin. Your district's dated reports are still shown below when available." if up_observations else "No official Agmarknet observation is archived for this commodity in Uttar Pradesh. No sale or hold recommendation was generated.")
     else:
         action = "compare_offers"
         reason = "Compare dated official reports and confirm a current buyer offer. Recent movement is historical context, not a forecast."
@@ -226,7 +234,7 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "data_warning": "Only imported official observations are shown. Missing costs, forecasts, and market reports are left unavailable rather than estimated from sample values.",
         "slots": {
             "crop": request.crop,
-            "crop_label": CROP_LABELS[request.crop],
+            "crop_label": CROP_LABELS.get(request.crop, request.crop.replace("-", " ").title()),
             "qty_quintals": qty,
             "district": request.district,
             "state": "Uttar Pradesh",
@@ -236,9 +244,9 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "ranked_mandis": ranked[:4],
         "official_market_prices": official_prices,
         "official_price_comparisons": official_comparisons,
-        "official_prices_note": ("Official modal prices use the farmer's selected location for this request" if request.origin_latitude is not None else "Official modal prices use the selected district center as the origin") + "; mapped mandi points are approximate, and unmapped markets use district-center proxies. Net proceeds require configured transport and verified local fees." if official_comparisons else (f"Pilot reports exist for this crop, but no report has a verified road route within {request.radius_km} km of the selected origin." if pilot_observations else "No official observation is currently archived for this crop in the five-district UP pilot."),
+        "official_prices_note": ("Official Agmarknet prices use the farmer's selected location for this request" if request.origin_latitude is not None else "Official prices use the selected district center as the origin") + "; mapped mandi points are approximate, and unmapped markets use district-center proxies. Net proceeds require configured transport and verified local fees." if official_comparisons else (f"UP-wide reports exist for this crop, but no verified route is available within {request.radius_km} km of the selected origin. Some districts do not yet have a curated routing anchor." if up_observations else "No official Agmarknet observation is currently archived for this commodity in Uttar Pradesh."),
         "official_comparison_basis": {
-            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else f"{request.district} district-center anchor",
+            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else (f"{request.district} district-center anchor" if request.district in DISTRICT_CENTERS else "No curated district-center anchor available"),
             "distance_basis": DISTANCE_BASIS,
             "route_source": ROUTE_SOURCE,
             "transport_rate_card": "Operator configured; no estimate is shown until rates are configured",

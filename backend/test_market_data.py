@@ -27,10 +27,11 @@ class FakeResponse:
 class MarketDataTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.old_env = {key: os.environ.get(key) for key in ("MARKET_DB_PATH", "DATA_GOV_API_KEY", "DATA_GOV_RESOURCE_ID")}
+        self.old_env = {key: os.environ.get(key) for key in ("MARKET_DB_PATH", "MARKET_DATA_STORE", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN")}
         os.environ["MARKET_DB_PATH"] = str(Path(self.temp.name) / "market.sqlite")
-        os.environ["DATA_GOV_API_KEY"] = "test-secret"
-        os.environ["DATA_GOV_RESOURCE_ID"] = market_data.RESOURCE_ID
+        os.environ["MARKET_DATA_STORE"] = "sqlite"
+        os.environ.pop("UPSTASH_REDIS_REST_URL", None)
+        os.environ.pop("UPSTASH_REDIS_REST_TOKEN", None)
 
     def tearDown(self):
         for key, value in self.old_env.items():
@@ -47,22 +48,22 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(normalized["arrival_date"], "2026-12-02")
         self.assertEqual(normalized["arrival_tonnes"], 15.5)
         self.assertIsNone(market_data.normalize_record({**row, "State": "Bihar"}))
-        self.assertIsNone(market_data.normalize_record({**row, "Commodity": "Tomato"}))
+        self.assertEqual(market_data.normalize_record({**row, "Commodity": "Tomato"})["crop_key"], "tomato")
+        self.assertEqual(market_data.normalize_record({**row, "District": "Bareilly"})["district"], "Bareilly")
 
     def test_sync_filters_up_and_persists_validated_rows(self):
         rows = [{"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2026", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650"}]
         requested = []
 
         def fetcher(request, timeout):
-            requested.append((request.full_url, timeout))
+            requested.append(request)
             return FakeResponse({"records": rows})
 
         result = market_data.sync_agmarknet(fetcher=fetcher)
-        self.assertEqual(result["records_saved"], 1)
+        self.assertEqual(result["records_saved"], 2)
         self.assertEqual(market_data.sync_status()["stored_up_records"], 1)
-        query = parse_qs(urlparse(requested[0][0]).query)
-        self.assertEqual(query["filters[state]"], ["Uttar Pradesh"])
-        self.assertNotIn("test-secret", json.dumps(market_data.sync_status()))
+        self.assertEqual(requested[0].full_url, market_data.AGMARKNET_API_ROOT)
+        self.assertEqual(json.loads(requested[0].data)["state"], [market_data.AGMARKNET_UP_STATE_ID])
 
     def test_http_error_is_sanitized_before_being_stored(self):
         from urllib.error import HTTPError
@@ -71,7 +72,7 @@ class MarketDataTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
             market_data.sync_agmarknet(fetcher=fetcher)
         status = json.dumps(market_data.sync_status())
-        self.assertNotIn("test-secret", status)
+        self.assertIn("Agmarknet", status)
 
     def test_rejects_inconsistent_price_range(self):
         row = {"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2026", "Min_Price": "800", "Max_Price": "500", "Modal_Price": "650"}
@@ -195,7 +196,7 @@ class MarketDataTests(unittest.TestCase):
             {"reported_on": "2026-12-02", "modal_price_inr_per_quintal": 1300},
         ])
         self.assertFalse(response.json()["forecast_available"])
-        self.assertEqual(TestClient(main.app).get("/api/v1/market/history?commodity=tomato").status_code, 422)
+        self.assertEqual(TestClient(main.app).get("/api/v1/market/history?commodity=tomato").status_code, 200)
 
     def test_distress_endpoint_only_flags_imported_prices_below_official_msp(self):
         from fastapi.testclient import TestClient

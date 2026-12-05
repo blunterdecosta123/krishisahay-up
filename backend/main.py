@@ -19,8 +19,8 @@ from fastapi import FastAPI, Query, Request, Response, WebSocket, WebSocketDisco
 from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
-from advisory import AdvisoryRequest, CROPS, DISTRICTS, MSP_TABLE, _observed_price_trend, build_advisory
-from market_data import latest_market_prices, market_price_history, sync_agmarknet, sync_status
+from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, build_advisory
+from market_data import latest_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from session_store import (
     SessionStoreUnavailable,
     analytics_store_status,
@@ -56,9 +56,9 @@ app.add_middleware(
 class SessionSlots(BaseModel):
     """Only fields required to resume an advisory; no identity or raw message."""
     model_config = ConfigDict(extra="forbid")
-    crop: Literal["potato", "wheat", "paddy", "mustard", "onion"] | None = None
+    crop: str | None = Field(default=None, min_length=1, max_length=100)
     qty_quintals: int | None = Field(default=None, ge=1, le=200)
-    district: Literal["Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj"] | None = None
+    district: str | None = Field(default=None, min_length=1, max_length=100)
     cold_storage: bool | None = None
     own_vehicle: bool | None = None
 
@@ -160,7 +160,7 @@ starts_by_ip: dict[str, deque[float]] = defaultdict(deque)
 async def health():
     return {
         "status": "ok", "provider": "sarvam", "configured": bool(os.getenv("SARVAM_API_KEY")),
-        "market_data": "configured" if os.getenv("DATA_GOV_API_KEY") else "not_configured",
+        "market_data": "Agmarknet 2.0",
         "session_store": session_store_status(),
         "anonymized_signals": analytics_store_status(),
     }
@@ -330,7 +330,7 @@ async def mandi_compare(crop: str, qty: int, district: str, radius_km: int = 60)
     try:
         request = AdvisoryRequest(crop=crop, qty_quintals=qty, district=district, radius_km=radius_km)
     except Exception as exc:
-        raise HTTPException(status_code=422, detail="Invalid crop, quantity, or UP pilot district") from exc
+        raise HTTPException(status_code=422, detail="Invalid crop, quantity, or Uttar Pradesh district") from exc
     result = build_advisory(request)
     rows = [row for row in result["official_price_comparisons"] if row.get("road_distance_km") is not None and row["road_distance_km"] <= radius_km]
     return {"crop": crop, "district": district, "radius_km": radius_km, "mandis": rows, "data_mode": result["data_mode"]}
@@ -341,31 +341,39 @@ async def market_status():
     return sync_status()
 
 
+@app.get("/api/v1/market/options")
+async def market_options_endpoint():
+    """Dynamic selectors for all commodities and districts currently reported by Agmarknet."""
+    return market_options()
+
+
 @app.get("/api/v1/market/history")
 async def market_history(commodity: str):
-    if commodity not in CROPS:
-        raise HTTPException(status_code=422, detail="Crop is outside the UP pilot")
+    if not commodity or len(commodity) > 100:
+        raise HTTPException(status_code=422, detail="Commodity is required")
     rows = market_price_history(commodity, days=30)
     daily: dict[str, list[float]] = {}
     for row in rows:
         daily.setdefault(row["arrival_date"], []).append(float(row["modal_price"]))
     series = [{"reported_on": day, "modal_price_inr_per_quintal": round(sum(prices) / len(prices), 2)} for day, prices in sorted(daily.items())]
-    return {"crop": commodity, "series": series, "trend": _observed_price_trend(rows), "source": "Agmarknet / data.gov.in imported UP observations", "forecast_available": False}
+    return {"crop": commodity, "series": series, "trend": _observed_price_trend(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": False}
 
 
 @app.get("/api/v1/govt/distress")
 async def govt_distress(district: str | None = None, commodity: str | None = None):
     """Return only alerts derivable from imported UP prices and official MSP references."""
-    if district and district not in DISTRICTS:
-        raise HTTPException(status_code=422, detail="District is outside the UP pilot")
-    if commodity and commodity not in CROPS:
-        raise HTTPException(status_code=422, detail="Crop is outside the UP pilot")
+    if district and len(district) > 100:
+        raise HTTPException(status_code=422, detail="District is invalid")
+    if commodity and len(commodity) > 100:
+        raise HTTPException(status_code=422, detail="Commodity is invalid")
     alerts = []
-    for crop in ([commodity] if commodity else CROPS):
+    dimensions = market_options()
+    districts = [district] if district else [item["key"] for item in dimensions["districts"]]
+    for crop in ([commodity] if commodity else list(MSP_TABLE)):
         reference = MSP_TABLE.get(crop, {}).get("current")
         if not reference:
             continue
-        for target_district in ([district] if district else DISTRICTS):
+        for target_district in districts:
             for row in latest_market_prices(crop, target_district):
                 price = row["modal_price_inr_per_quintal"]
                 floor = reference["rate_inr_per_quintal"]
@@ -393,8 +401,7 @@ async def agmarknet_sync(x_sync_token: str | None = Header(default=None)):
     try:
         return sync_agmarknet()
     except RuntimeError as exc:
-        status = 503 if "DATA_GOV_API_KEY is not configured" in str(exc) else 502
-        raise HTTPException(status_code=status, detail=str(exc)[:240]) from exc
+        raise HTTPException(status_code=502, detail=str(exc)[:240]) from exc
 
 
 def provider_url() -> str:

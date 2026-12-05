@@ -42,7 +42,23 @@ def _json_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with urlopen(request, timeout=20, context=ssl.create_default_context(cafile=certifi.where())) as response:
             body = json.loads(response.read().decode())
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except HTTPError as exc:
+        # Keep provider diagnostics useful without logging access tokens, request bodies, or phone numbers.
+        summary = f"HTTP {exc.code}"
+        try:
+            error_body = json.loads(exc.read().decode())
+            error = error_body.get("error", {}) if isinstance(error_body, dict) else {}
+            if isinstance(error, dict):
+                code = error.get("code")
+                subcode = error.get("error_subcode")
+                if isinstance(code, int):
+                    summary += f"; Meta code {code}"
+                if isinstance(subcode, int):
+                    summary += f"; subcode {subcode}"
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            pass
+        raise WhatsAppUnavailable(f"WhatsApp API request failed ({summary})") from None
+    except (URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise WhatsAppUnavailable(f"WhatsApp API request failed ({type(exc).__name__})") from None
     if not isinstance(body, dict) or body.get("error"):
         raise WhatsAppUnavailable("WhatsApp API rejected the request")

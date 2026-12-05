@@ -292,6 +292,7 @@ async def whatsapp_incoming(request: Request):
             send_text(message["from"], _channel_reply(transcript, channel="whatsapp"))
     except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
         # Meta retries non-2xx webhooks. Do not expose provider details or caller information.
+        print(f"WhatsApp message processing unavailable: {exc}")
         raise HTTPException(status_code=503, detail=f"WhatsApp message processing unavailable ({type(exc).__name__})") from exc
     return {"status": "accepted"}
 

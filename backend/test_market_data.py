@@ -297,6 +297,53 @@ class MarketDataTests(unittest.TestCase):
         response = TestClient(main.app).post("/api/v1/voice/synthesize", json={"text": ""})
         self.assertEqual(response.status_code, 422)
 
+    def test_whatsapp_webhook_acknowledges_a_retry_without_sending_a_second_reply(self):
+        """A Meta retry must never look like a new unsolicited farmer message."""
+        import hashlib
+        import hmac
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+
+        payload = {
+            "entry": [{"changes": [{"value": {"messages": [{
+                "id": "wamid.unique-message", "from": "15551234567", "type": "text",
+                "text": {"body": "mere paas 4 quintal pyaz hai barabanki mein"},
+            }]}}]}]
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        secret = "test-meta-app-secret"
+        signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        previous_secret = os.environ.get("META_APP_SECRET")
+        os.environ["META_APP_SECRET"] = secret
+        try:
+            with patch("main.claim_whatsapp_message", side_effect=["lease-one", None]), \
+                 patch("main.complete_whatsapp_message", return_value=True), \
+                 patch("main.send_text") as send_text:
+                client = TestClient(main.app)
+                first = client.post("/webhooks/whatsapp", content=raw, headers={"x-hub-signature-256": signature})
+                retry = client.post("/webhooks/whatsapp", content=raw, headers={"x-hub-signature-256": signature})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(retry.status_code, 200)
+            self.assertEqual(send_text.call_count, 1)
+        finally:
+            if previous_secret is None:
+                os.environ.pop("META_APP_SECRET", None)
+            else:
+                os.environ["META_APP_SECRET"] = previous_secret
+
+    def test_whatsapp_dedupe_store_hashes_message_id_and_uses_an_atomic_claim(self):
+        from unittest.mock import patch
+        commands = []
+        with patch("session_store._settings", return_value=("https://redis.example", "token", 1800)), \
+             patch("session_store._command", side_effect=lambda command: commands.append(command) or "OK"):
+            lease = session_store.claim_whatsapp_message("wamid.private-provider-id")
+            session_store.complete_whatsapp_message("wamid.private-provider-id", lease)
+        serialized = json.dumps(commands)
+        self.assertNotIn("wamid.private-provider-id", serialized)
+        self.assertIn("NX", serialized)
+        self.assertIn("EVAL", serialized)
+
 
 if __name__ == "__main__":
     unittest.main()

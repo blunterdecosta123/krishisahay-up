@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import hashlib
 from datetime import datetime, timedelta, timezone
 from secrets import token_urlsafe
 from typing import Any
@@ -74,6 +75,65 @@ def _command(parts: list[str]) -> Any:
 
 def _key(session_id: str) -> str:
     return f"krishisahay:session:{session_id}"
+
+
+def _whatsapp_dedupe_settings() -> tuple[int, int]:
+    """Return the short processing lease and completed-message retention windows."""
+    try:
+        lease_seconds = int(os.getenv("WHATSAPP_DEDUPE_LEASE_SECONDS", "600"))
+        retention_seconds = int(os.getenv("WHATSAPP_DEDUPE_TTL_SECONDS", "604800"))
+    except ValueError as exc:
+        raise SessionStoreUnavailable("WhatsApp de-duplication TTLs must be whole numbers") from exc
+    if not 60 <= lease_seconds <= 900:
+        raise SessionStoreUnavailable("WHATSAPP_DEDUPE_LEASE_SECONDS must be between 60 and 900")
+    if not 86_400 <= retention_seconds <= 2_592_000:
+        raise SessionStoreUnavailable("WHATSAPP_DEDUPE_TTL_SECONDS must be between one and thirty days")
+    return lease_seconds, retention_seconds
+
+
+def _whatsapp_message_key(message_id: str) -> str:
+    """Use a digest so the provider message identifier is never retained verbatim."""
+    if not message_id or len(message_id) > 512:
+        raise ValueError("Invalid WhatsApp message identifier")
+    digest = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    return f"krishisahay:whatsapp:dedupe:{digest}"
+
+
+def claim_whatsapp_message(message_id: str) -> str | None:
+    """Atomically claim a webhook message, returning a private lease or ``None`` if seen.
+
+    Meta can retry the same webhook after any non-2xx response.  The lease prevents
+    concurrent retries from producing two replies; successful messages are retained
+    separately by :func:`complete_whatsapp_message`.
+    """
+    lease_seconds, _retention_seconds = _whatsapp_dedupe_settings()
+    lease = token_urlsafe(24)
+    result = _command(["SET", _whatsapp_message_key(message_id), lease, "NX", "EX", str(lease_seconds)])
+    return lease if result == "OK" else None
+
+
+def _lease_matches(message_id: str, lease: str, ttl_seconds: int) -> bool:
+    """Extend a lease only when this worker still owns it (atomic Redis script)."""
+    script = (
+        "if redis.call('GET', KEYS[1]) == ARGV[1] "
+        "then return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end"
+    )
+    return bool(_command(["EVAL", script, "1", _whatsapp_message_key(message_id), lease, str(ttl_seconds)]))
+
+
+def complete_whatsapp_message(message_id: str, lease: str) -> bool:
+    """Keep a successfully answered message long enough to reject provider retries."""
+    _lease_seconds, retention_seconds = _whatsapp_dedupe_settings()
+    return _lease_matches(message_id, lease, retention_seconds)
+
+
+def release_whatsapp_message(message_id: str, lease: str) -> bool:
+    """Release a failed attempt so Meta may safely retry it later."""
+    script = (
+        "if redis.call('GET', KEYS[1]) == ARGV[1] "
+        "then return redis.call('DEL', KEYS[1]) else return 0 end"
+    )
+    return bool(_command(["EVAL", script, "1", _whatsapp_message_key(message_id), lease]))
 
 
 def _analytics_ttl_seconds() -> int:

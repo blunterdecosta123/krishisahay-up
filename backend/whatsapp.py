@@ -91,7 +91,7 @@ def download_media(media_id: str) -> tuple[bytes, str]:
 
 
 def incoming_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
-    """Return only the sender, message kind and provider media/text ID; never log them."""
+    """Return a message identity plus only the data needed to prepare its reply."""
     output: list[dict[str, str]] = []
     for entry in payload.get("entry", []) if isinstance(payload, dict) else []:
         for change in entry.get("changes", []) if isinstance(entry, dict) else []:
@@ -99,10 +99,11 @@ def incoming_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
             for message in value.get("messages", []) if isinstance(value, dict) else []:
                 kind = message.get("type")
                 sender = message.get("from")
-                if not isinstance(sender, str) or kind not in {"text", "audio"}:
+                message_id = message.get("id")
+                if not isinstance(sender, str) or not isinstance(message_id, str) or kind not in {"text", "audio"}:
                     continue
                 if kind == "text" and isinstance(message.get("text", {}).get("body"), str):
-                    output.append({"from": sender, "type": "text", "content": message["text"]["body"]})
+                    output.append({"id": message_id, "from": sender, "type": "text", "content": message["text"]["body"]})
                 elif kind == "audio" and isinstance(message.get("audio", {}).get("id"), str):
-                    output.append({"from": sender, "type": "audio", "content": message["audio"]["id"]})
+                    output.append({"id": message_id, "from": sender, "type": "audio", "content": message["audio"]["id"]})
     return output

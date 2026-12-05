@@ -26,8 +26,11 @@ from session_store import (
     analytics_store_status,
     anonymized_signal_summary,
     create_session,
+    claim_whatsapp_message,
+    complete_whatsapp_message,
     get_session,
     record_anonymized_signal,
+    release_whatsapp_message,
     session_store_status,
     update_session,
 )
@@ -275,25 +278,49 @@ async def whatsapp_verify(
 
 @app.post("/webhooks/whatsapp")
 async def whatsapp_incoming(request: Request):
-    """Receive a Meta text or voice note, process only in memory, and reply as text."""
+    """Receive a Meta text or voice note once, then reply as text once.
+
+    Meta retries a webhook whenever it previously received a non-2xx response.
+    We store only a hashed provider message ID, never the sender or message text,
+    so a delayed retry is acknowledged without generating another farmer reply.
+    """
     raw = await request.body()
     _verify_meta_signature(raw, request.headers.get("x-hub-signature-256"))
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail="Invalid WhatsApp webhook body") from exc
-    try:
-        for message in incoming_messages(payload):
+    for message in incoming_messages(payload):
+        try:
+            lease = claim_whatsapp_message(message["id"])
+        except (SessionStoreUnavailable, ValueError) as exc:
+            # No reply has been sent. A non-2xx response lets Meta retry safely.
+            print(f"WhatsApp de-duplication unavailable: {type(exc).__name__}")
+            raise HTTPException(status_code=503, detail="WhatsApp message processing unavailable") from exc
+        if lease is None:
+            # A previous successful delivery (or current worker) owns this ID.
+            continue
+        try:
             if message["type"] == "audio":
                 audio, mime_type = download_media(message["content"])
                 transcript = transcribe_audio(audio, filename="whatsapp-voice-note", content_type=mime_type)
             else:
                 transcript = message["content"]
             send_text(message["from"], _channel_reply(transcript, channel="whatsapp"))
-    except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
-        # Meta retries non-2xx webhooks. Do not expose provider details or caller information.
-        print(f"WhatsApp message processing unavailable: {exc}")
-        raise HTTPException(status_code=503, detail=f"WhatsApp message processing unavailable ({type(exc).__name__})") from exc
+        except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
+            # The reply was not delivered, so allow Meta's retry to claim this ID again.
+            try:
+                release_whatsapp_message(message["id"], lease)
+            except SessionStoreUnavailable:
+                pass
+            print(f"WhatsApp message processing unavailable: {exc}")
+            raise HTTPException(status_code=503, detail=f"WhatsApp message processing unavailable ({type(exc).__name__})") from exc
+        try:
+            complete_whatsapp_message(message["id"], lease)
+        except SessionStoreUnavailable:
+            # The answer was delivered. Acknowledging prevents an unnecessary retry;
+            # the short processing lease remains as a temporary safety net.
+            print("WhatsApp de-duplication completion unavailable")
     return {"status": "accepted"}
 
 

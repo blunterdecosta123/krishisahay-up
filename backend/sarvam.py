@@ -65,7 +65,7 @@ def transcribe_audio(audio: bytes, *, filename: str = "voice.wav", content_type:
     boundary = f"----KrishiSahay{uuid.uuid4().hex}"
     fields = {
         "model": "saaras:v4", "mode": "codemix", "language_code": "unknown",
-        "keyterms": json.dumps(["aloo", "gehu", "dhaan", "sarson", "pyaaz", "mandi", "quintal", "Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj"]),
+        "keyterms": json.dumps(["aloo", "gehu", "dhaan", "sarson", "pyaaz", "sesame", "sesamum", "til", "mandi", "quintal", "Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj"]),
     }
     pieces: list[bytes] = []
     for name, value in fields.items():

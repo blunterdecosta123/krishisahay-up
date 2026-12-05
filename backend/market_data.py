@@ -29,6 +29,7 @@ CROP_ALIASES = {
     "paddy": "paddy", "rice": "paddy", "धान": "paddy",
     "mustard": "mustard", "rapeseed & mustard": "mustard", "sarson": "mustard", "सरसों": "mustard",
     "onion": "onion", "प्याज": "onion", "pyaaz": "onion",
+    "sesame": "sesamum", "sesamum": "sesamum", "til": "sesamum", "तिल": "sesamum",
 }
 DISTRICT_CANONICAL = {
     "barabanki": "Barabanki", "lucknow": "Lucknow", "kannauj": "Kannauj",

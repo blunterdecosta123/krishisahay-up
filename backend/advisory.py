@@ -14,13 +14,14 @@ IST = ZoneInfo("Asia/Kolkata")
 # These are retained only for known Hindi labels and linked MSP references. The
 # market importer itself accepts every crop and district present in Agmarknet.
 DISTRICTS = ("Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj")
-CROPS = ("potato", "wheat", "paddy", "mustard", "onion")
+CROPS = ("potato", "wheat", "paddy", "mustard", "onion", "sesamum")
 CROP_LABELS = {
     "potato": "Aloo",
     "wheat": "Gehu",
     "paddy": "Dhaan",
     "mustard": "Sarson",
     "onion": "Pyaaz",
+    "sesamum": "Til",
 }
 PERISHABLE = {"potato", "onion"}
 MSP_ELIGIBLE = {"wheat", "paddy", "mustard"}

@@ -448,7 +448,7 @@ def provider_url() -> str:
             "keyterms": json.dumps(
                 [
                     "aloo", "potato", "gehu", "wheat", "dhaan", "paddy", "sarson", "mustard",
-                    "pyaaz", "onion", "Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj",
+                    "pyaaz", "onion", "sesame", "sesamum", "til", "Barabanki", "Lucknow", "Kannauj", "Varanasi", "Prayagraj",
                     "quintal", "mandi", "Dubagga",
                 ]
             ),

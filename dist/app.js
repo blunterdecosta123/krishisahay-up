@@ -279,3 +279,18 @@ const canvas=document.getElementById('particles');const ctx=canvas.getContext('2
 function resizeParticles(){const rect=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);particles=Array.from({length:38},()=>({x:Math.random()*rect.width,y:Math.random()*rect.height,r:Math.random()*1.6+.35,v:Math.random()*.23+.05,a:Math.random()*.42+.1,phase:Math.random()*Math.PI*2}));}
 function drawParticles(){const rect=canvas.getBoundingClientRect();ctx.clearRect(0,0,rect.width,rect.height);particles.forEach(p=>{p.y-=p.v;p.x+=Math.sin(p.phase+=.009)*.13;if(p.y<-4){p.y=rect.height+4;p.x=Math.random()*rect.width;}ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=`rgba(220,238,202,${p.a})`;ctx.fill();});animFrame=requestAnimationFrame(drawParticles);}
 if(ctx){resizeParticles();drawParticles();window.addEventListener('resize',resizeParticles);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(animFrame);else drawParticles();});}
+
+function initMotion(){
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!window.gsap||!window.ScrollTrigger)return;
+  gsap.registerPlugin(ScrollTrigger);
+  document.body.classList.add('gsap-ready');
+  gsap.from('.hero-content > *',{opacity:0,y:22,duration:.72,stagger:.11,ease:'power3.out',delay:.1});
+  gsap.from('.hero-caption',{opacity:0,x:18,duration:.65,ease:'power3.out',delay:.45});
+  gsap.utils.toArray('.reveal').forEach(section=>gsap.fromTo(section,{opacity:0,y:28},{opacity:1,y:0,duration:.7,ease:'power3.out',scrollTrigger:{trigger:section,start:'top 86%',once:true}}));
+  gsap.utils.toArray('.panel, .stat-card').forEach(card=>{
+    card.addEventListener('mouseenter',()=>gsap.to(card,{y:-5,duration:.25,ease:'power2.out',overwrite:'auto'}));
+    card.addEventListener('mouseleave',()=>gsap.to(card,{y:0,duration:.32,ease:'power2.out',overwrite:'auto'}));
+  });
+  gsap.to('.hero-image',{scale:1.08,yPercent:5,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:.55}});
+}
+window.addEventListener('load',initMotion,{once:true});

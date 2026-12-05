@@ -259,8 +259,8 @@ def _official_source_rows(*, fetcher=None) -> list[dict[str, Any]]:
     last_error: RuntimeError | None = None
     collected: list[dict[str, Any]] = []
     # Daily jobs retain a two-day overlap by default. A controlled backfill can
-    # request up to fourteen dates without permitting an unbounded source scan.
-    lookback_days = max(1, min(int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), 14))
+    # request up to sixty dates without permitting an unbounded source scan.
+    lookback_days = max(1, min(int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), 60))
     for offset in range(lookback_days):
         report_date = (datetime.now(IST).date() - timedelta(days=offset)).isoformat()
         try:

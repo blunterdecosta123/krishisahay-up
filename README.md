@@ -61,7 +61,7 @@ Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use distr
 - `POST /api/v1/voice/synthesize` returns Sarvam-generated WAV response audio.
 - `POST`, `GET`, and `PATCH /api/v1/sessions` manage privacy-limited Redis session state; `GET /api/v1/sessions/status` reports configuration only.
 
-Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable protected imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback. `AGMARKNET_LOOKBACK_DAYS` defaults to `2` for daily overlap; set it temporarily to `10` for an initial ten-day backfill (maximum `14`), run one import, then return it to `2`.
+Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable protected imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback. `AGMARKNET_LOOKBACK_DAYS` defaults to `2` for daily overlap; set it temporarily to `10` for an initial ten-day backfill (maximum `60`), run one import, then return it to `2`.
 
 ## Voice and external channels
 

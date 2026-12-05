@@ -200,30 +200,31 @@ def _sync_agmarknet_redis(*, fetcher=None) -> dict[str, Any]:
     started = datetime.now(timezone.utc).isoformat()
     seen = saved = offset = 0
     try:
-        for pilot_district in sorted(PILOT_DISTRICTS):
-            offset = 0
-            while offset < 20_000:
-                params = urlencode({"api-key": api_key, "format": "json", "limit": 1000, "offset": offset, "filters[state]": "Uttar Pradesh", "filters[district]": pilot_district})
-                request = Request(f"{API_ROOT}/{resource_id}?{params}", headers={"User-Agent": "KrishiSahay-UP/1.0"})
-                response_context = urlopen(request, timeout=25, context=ssl.create_default_context(cafile=certifi.where())) if fetcher is None else fetcher(request, timeout=25)
-                with response_context as response:
-                    body = json.loads(response.read())
-                if not isinstance(body, dict) or not isinstance(body.get("records"), list):
-                    message = str(body.get("message", "Unexpected data.gov.in response")) if isinstance(body, dict) else "Unexpected data.gov.in response"
-                    raise RuntimeError(message[:240])
-                source_rows = body["records"]
-                seen += len(source_rows)
-                records: list[dict[str, Any]] = []
-                for source_row in source_rows:
-                    record = normalize_record(source_row)
-                    if record is not None:
-                        record.update(source="data.gov.in/AGMARKNET", imported_at=datetime.now(timezone.utc).isoformat())
-                        records.append(record)
-                _store_redis_records(records)
-                saved += len(records)
-                if len(source_rows) < 1000:
-                    break
-                offset += len(source_rows)
+        while offset < 20_000:
+            # This resource reliably supports its state filter, but district filtering
+            # is inconsistent across data.gov.in mirrors. Filter pilot districts after
+            # validation instead of treating that source quirk as an empty market.
+            params = urlencode({"api-key": api_key, "format": "json", "limit": 1000, "offset": offset, "filters[state]": "Uttar Pradesh"})
+            request = Request(f"{API_ROOT}/{resource_id}?{params}", headers={"User-Agent": "KrishiSahay-UP/1.0"})
+            response_context = urlopen(request, timeout=25, context=ssl.create_default_context(cafile=certifi.where())) if fetcher is None else fetcher(request, timeout=25)
+            with response_context as response:
+                body = json.loads(response.read())
+            if not isinstance(body, dict) or not isinstance(body.get("records"), list):
+                message = str(body.get("message", "Unexpected data.gov.in response")) if isinstance(body, dict) else "Unexpected data.gov.in response"
+                raise RuntimeError(message[:240])
+            source_rows = body["records"]
+            seen += len(source_rows)
+            records: list[dict[str, Any]] = []
+            for source_row in source_rows:
+                record = normalize_record(source_row)
+                if record is not None:
+                    record.update(source="data.gov.in/AGMARKNET", imported_at=datetime.now(timezone.utc).isoformat())
+                    records.append(record)
+            _store_redis_records(records)
+            saved += len(records)
+            if len(source_rows) < 1000:
+                break
+            offset += len(source_rows)
         if seen == 0:
             raise RuntimeError("The official feed returned no records")
         result = {"status": "ok", "records_seen": seen, "records_saved": saved, "finished_at": datetime.now(timezone.utc).isoformat()}

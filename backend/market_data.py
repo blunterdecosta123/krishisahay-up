@@ -16,6 +16,8 @@ from urllib.error import HTTPError
 import certifi
 from zoneinfo import ZoneInfo
 
+from session_store import SessionStoreUnavailable, _command as session_redis_command
+
 
 RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
 API_ROOT = "https://api.data.gov.in/resource"
@@ -96,6 +98,11 @@ def _redis_commands(commands: list[list[str]]) -> list[Any]:
             results.append(reply.get("result"))
         return results
 
+    if len(commands) == 1:
+        try:
+            return [session_redis_command(commands[0])]
+        except SessionStoreUnavailable as exc:
+            raise RuntimeError(str(exc)) from None
     try:
         return send(commands)
     except RuntimeError:
@@ -103,7 +110,10 @@ def _redis_commands(commands: list[list[str]]) -> list[Any]:
         # Some managed Redis gateways disable the optional pipeline route.
         if len(commands) == 1:
             raise
-        return [send([command])[0] for command in commands]
+        try:
+            return [session_redis_command(command) for command in commands]
+        except SessionStoreUnavailable as exc:
+            raise RuntimeError(str(exc)) from None
 
 
 def _redis_key(*parts: str) -> str:

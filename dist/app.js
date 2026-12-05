@@ -269,8 +269,8 @@ voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('lis
 
 renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConsole();
 
-const revealObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08});
-document.querySelectorAll('.reveal').forEach(element=>revealObserver.observe(element));
+const revealObserver=window.IntersectionObserver?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08}):null;
+if(!window.gsap||!window.ScrollTrigger)document.querySelectorAll('.reveal').forEach(element=>revealObserver?.observe(element));
 
 const navObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const id=entry.target.id;if(['overview','advisory','distress','freshness'].includes(id)){document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.view===id));document.getElementById('crumbTitle').textContent=({overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'})[id];}}}),{rootMargin:'-25% 0px -65% 0px'});
 ['overview','advisory','distress','freshness'].forEach(id=>navObserver.observe(document.getElementById(id)));
@@ -284,19 +284,20 @@ function initMotion(){
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!window.gsap||!window.ScrollTrigger)return;
   gsap.registerPlugin(ScrollTrigger);
   document.body.classList.add('gsap-ready');
-  const appear=(target,trigger,from={opacity:0,y:34},options={})=>gsap.fromTo(target,from,{opacity:1,y:0,duration:.78,ease:'power3.out',overwrite:'auto',scrollTrigger:{trigger,start:'top 84%',once:true,...options}});
+  const appear=(target,trigger,from={opacity:0,y:42,filter:'blur(7px)'},options={})=>gsap.fromTo(target,from,{opacity:1,y:0,filter:'blur(0px)',duration:.86,ease:'power3.out',overwrite:'auto',scrollTrigger:{trigger,start:'top 86%',toggleActions:'play none none reverse',...options}});
   const progress=document.querySelector('.scroll-progress span');
   ScrollTrigger.create({start:0,end:'max',onUpdate:self=>gsap.set(progress,{scaleX:self.progress})});
   const intro=gsap.timeline({defaults:{ease:'power3.out'}});
   intro.from('.hero-eyebrow',{opacity:0,x:-18,duration:.62})
     .from('.hero h1',{opacity:0,y:34,duration:.78},'-=.30')
     .from('.hero p,.hero-cta',{opacity:0,y:20,duration:.55,stagger:.12},'-=.38')
-    .from('.hero-caption',{opacity:0,x:18,duration:.55},'-=.42');
+    .from('.hero-caption',{opacity:0,x:18,duration:.55},'-=.42')
+    .from('.hero-scroll-cue',{opacity:0,y:12,duration:.45},'-=.35');
   gsap.to('.hero-image',{scale:1.11,yPercent:7,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:.65}});
   gsap.to('#particles',{yPercent:18,opacity:.38,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
-  gsap.from('.stat-card',{opacity:0,y:28,scale:.97,duration:.65,stagger:.10,ease:'power3.out',scrollTrigger:{trigger:'.stat-grid',start:'top 82%',once:true}});
-  gsap.utils.toArray('.section-heading').forEach(heading=>appear(heading,heading,{opacity:0,x:-30}));
-  gsap.utils.toArray('.overview-grid,.advisory-layout,.distress-layout,.freshness-layout').forEach(layout=>gsap.from([...layout.children],{opacity:0,y:34,scale:.985,duration:.78,stagger:.14,ease:'power3.out',scrollTrigger:{trigger:layout,start:'top 80%',once:true}}));
+  gsap.from('.stat-card',{opacity:0,y:32,scale:.97,duration:.7,stagger:.11,ease:'power3.out',scrollTrigger:{trigger:'.stat-grid',start:'top 84%',toggleActions:'play none none reverse'}});
+  gsap.utils.toArray('.section-heading').forEach(heading=>appear(heading,heading,{opacity:0,x:-34,filter:'blur(5px)'}));
+  gsap.utils.toArray('.overview-grid,.advisory-layout,.distress-layout,.freshness-layout').forEach(layout=>gsap.from([...layout.children],{opacity:0,y:40,scale:.985,filter:'blur(7px)',duration:.82,stagger:.16,ease:'power3.out',scrollTrigger:{trigger:layout,start:'top 82%',toggleActions:'play none none reverse'}}));
   gsap.utils.toArray('.reveal').forEach(section=>{if(!section.matches('.stat-grid,.section-heading,.overview-grid,.advisory-layout,.distress-layout,.freshness-layout'))appear(section,section);});
   gsap.utils.toArray('.section-heading h2').forEach(title=>gsap.to(title,{letterSpacing:0,ease:'none',scrollTrigger:{trigger:title,start:'top 88%',end:'bottom 55%',scrub:.4}}));
   gsap.utils.toArray('.panel, .stat-card').forEach(card=>{

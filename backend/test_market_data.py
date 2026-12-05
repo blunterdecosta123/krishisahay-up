@@ -339,6 +339,13 @@ class MarketDataTests(unittest.TestCase):
             self.assertEqual(missing_slots(slots), [], spoken_request)
             self.assertEqual(slots, expected)
 
+    def test_phone_translation_equivalents_are_matched_to_official_crops(self):
+        from channel_helpers import extract_slots, missing_slots
+        options = {"crops": [{"key": "jowar", "label": "Jowar"}], "districts": [{"key": "Etawah", "label": "Etawah"}]}
+        slots = extract_slots("I have sixteen quintals of sorghum in Itawah", crops=options["crops"], districts=options["districts"])
+        self.assertEqual(missing_slots(slots), [])
+        self.assertEqual(slots, {"crop": "jowar", "district": "Etawah", "qty_quintals": 16})
+
     def test_whatsapp_context_merges_a_follow_up_quantity_without_saving_identity_or_text(self):
         from unittest.mock import patch
         import main

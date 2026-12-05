@@ -6,15 +6,15 @@ official option is present in the current live Agmarknet selector.
 """
 
 CROP_ALIASES = {
-    "Bajra": ("बाजरा", "bajra"), "Barley": ("जौ", "jau"),
+    "Bajra": ("बाजरा", "bajra", "pearl millet"), "Barley": ("जौ", "jau"),
     "Cotton": ("कपास", "रुई", "kapas", "rui"),
     "Groundnut": ("मूंगफली", "मूंगफली", "mungfali", "moongfali", "peanut"),
-    "Jowar": ("ज्वार", "jowar"), "Jute": ("जूट", "jute"),
+    "Jowar": ("ज्वार", "jowar", "sorghum", "milo"), "Jute": ("जूट", "jute"),
     "Maize": ("मक्का", "makka", "corn"), "Masoor": ("मसूर", "masoor"),
-    "Moong": ("मूंग", "moong", "green gram"), "Mustard": ("सरसों", "sarson"),
+    "Moong": ("मूंग", "moong", "green gram", "mung bean"), "Mustard": ("सरसों", "sarson", "rapeseed"),
     "Onion": ("प्याज", "प्याज़", "pyaz", "pyaaz", "pyaj"),
     "Paddy": ("धान", "dhan", "rice"), "Potato": ("आलू", "aloo", "aalu"),
-    "Ragi": ("रागी", "मंडुआ", "ragi", "mandua"), "Safflower": ("कुसुम", "kusum"),
+    "Ragi": ("रागी", "मंडुआ", "ragi", "mandua", "finger millet"), "Safflower": ("कुसुम", "kusum", "saffron thistle"),
     "Sesamum": ("तिल", "til", "sesame"), "Soyabean": ("सोयाबीन", "soyabean", "soybean"),
     "Tomato": ("टमाटर", "tamatar", "tomato"), "Tur": ("अरहर", "तूर", "arhar", "tur", "pigeon pea"),
     "Urad": ("उड़द", "उरद", "urad", "black gram"), "Wheat": ("गेहूं", "गेहूँ", "gehu", "gehun"),

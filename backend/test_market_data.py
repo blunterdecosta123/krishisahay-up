@@ -111,6 +111,9 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(comparison["estimated_transport_inr"], 220)
         self.assertEqual(comparison["estimated_net_inr"], 5280)
         self.assertIn("Configured transport", comparison["estimate_basis"])
+        self.assertEqual(advisory["best_mandi"]["gross_revenue_inr"], 5500)
+        self.assertEqual(advisory["best_mandi"]["transport_inr"], 220)
+        self.assertEqual(advisory["best_mandi"]["net_take_home_inr"], 5280)
 
     def test_pilot_comparison_includes_official_rows_across_pilot_districts(self):
         rows = [

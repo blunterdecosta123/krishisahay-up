@@ -258,8 +258,11 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "modal_price_inr_per_quintal": row["modal_price_inr_per_quintal"],
         "reported_at": row["reported_on"],
         "freshness": row["freshness"],
+        "road_distance_km": row.get("road_distance_km"),
+        "gross_revenue_inr": row.get("gross_revenue_inr"),
         "transport_inr": row.get("estimated_transport_inr"),
         "net_take_home_inr": row.get("estimated_net_inr"),
+        "estimate_basis": row.get("estimate_basis"),
     } for row in official_comparisons]
     ranked.sort(key=lambda row: row["net_take_home_inr"] if row["net_take_home_inr"] is not None else row["modal_price_inr_per_quintal"], reverse=True)
     best = ranked[0] if ranked and ranked[0]["net_take_home_inr"] is not None else None

@@ -269,12 +269,7 @@ voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('lis
 
 renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConsole();
 
-const revealObserver=window.IntersectionObserver?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('visible');revealObserver.unobserve(entry.target);}}),{threshold:.08}):null;
-function startFallbackMotion(){document.body.classList.add('motion-fallback');document.querySelectorAll('.reveal').forEach(element=>revealObserver?.observe(element));}
-
-const pageScrollScene=document.querySelector('.page-scroll-scene');
-function updatePageScrollScene(){if(!pageScrollScene)return;const available=Math.max(document.documentElement.scrollHeight-window.innerHeight,1);const progress=Math.min(Math.max(window.scrollY/available,0),1);pageScrollScene.style.setProperty('--scene-grid-y',`${-Math.round(progress*240)}px`);pageScrollScene.style.setProperty('--scene-field-y',`${Math.round(progress*150)}px`);pageScrollScene.style.setProperty('--scene-orb-one-y',`${-Math.round(progress*220)}px`);pageScrollScene.style.setProperty('--scene-orb-two-y',`${Math.round(progress*185)}px`);}
-window.addEventListener('scroll',updatePageScrollScene,{passive:true});window.addEventListener('resize',updatePageScrollScene);updatePageScrollScene();
+function startFallbackMotion(){document.querySelectorAll('.reveal').forEach(element=>element.classList.add('visible'));}
 
 const navObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const id=entry.target.id;if(['overview','advisory','distress','freshness'].includes(id)){document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.view===id));document.getElementById('crumbTitle').textContent=({overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'})[id];}}}),{rootMargin:'-25% 0px -65% 0px'});
 ['overview','advisory','distress','freshness'].forEach(id=>navObserver.observe(document.getElementById(id)));
@@ -284,30 +279,5 @@ function resizeParticles(){const rect=canvas.getBoundingClientRect(),dpr=Math.mi
 function drawParticles(){const rect=canvas.getBoundingClientRect();ctx.clearRect(0,0,rect.width,rect.height);particles.forEach(p=>{p.y-=p.v;p.x+=Math.sin(p.phase+=.009)*.13;if(p.y<-4){p.y=rect.height+4;p.x=Math.random()*rect.width;}ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=`rgba(220,238,202,${p.a})`;ctx.fill();});animFrame=requestAnimationFrame(drawParticles);}
 if(ctx){resizeParticles();drawParticles();window.addEventListener('resize',resizeParticles);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(animFrame);else drawParticles();});}
 
-function initMotion(){
-  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!window.gsap||!window.ScrollTrigger){startFallbackMotion();return;}
-  gsap.registerPlugin(ScrollTrigger);
-  document.body.classList.add('gsap-ready');
-  const appear=(target,trigger,from={opacity:0,y:42,filter:'blur(7px)'},options={})=>gsap.fromTo(target,from,{opacity:1,y:0,filter:'blur(0px)',duration:.86,ease:'power3.out',overwrite:'auto',scrollTrigger:{trigger,start:'top 86%',toggleActions:'play none none reverse',...options}});
-  const progress=document.querySelector('.scroll-progress span');
-  ScrollTrigger.create({start:0,end:'max',onUpdate:self=>gsap.set(progress,{scaleX:self.progress})});
-  const intro=gsap.timeline({defaults:{ease:'power3.out'}});
-  intro.from('.hero-eyebrow',{opacity:0,x:-18,duration:.62})
-    .from('.hero h1',{opacity:0,y:34,duration:.78},'-=.30')
-    .from('.hero p,.hero-cta',{opacity:0,y:20,duration:.55,stagger:.12},'-=.38')
-    .from('.hero-caption',{opacity:0,x:18,duration:.55},'-=.42')
-    .from('.page-scroll-scene .scene-orb',{opacity:0,scale:.85,duration:.6,stagger:.12},'-=.35');
-  gsap.to('.hero-image',{scale:1.11,yPercent:7,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:.65}});
-  gsap.to('#particles',{yPercent:18,opacity:.38,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
-  gsap.from('.stat-card',{opacity:0,y:32,scale:.97,duration:.7,stagger:.11,ease:'power3.out',scrollTrigger:{trigger:'.stat-grid',start:'top 84%',toggleActions:'play none none reverse'}});
-  gsap.utils.toArray('.section-heading').forEach(heading=>appear(heading,heading,{opacity:0,x:-34,filter:'blur(5px)'}));
-  gsap.utils.toArray('.overview-grid,.advisory-layout,.distress-layout,.freshness-layout').forEach(layout=>gsap.from([...layout.children],{opacity:0,y:40,scale:.985,filter:'blur(7px)',duration:.82,stagger:.16,ease:'power3.out',scrollTrigger:{trigger:layout,start:'top 82%',toggleActions:'play none none reverse'}}));
-  gsap.utils.toArray('.reveal').forEach(section=>{if(!section.matches('.stat-grid,.section-heading,.overview-grid,.advisory-layout,.distress-layout,.freshness-layout'))appear(section,section);});
-  gsap.utils.toArray('.section-heading h2').forEach(title=>gsap.to(title,{letterSpacing:0,ease:'none',scrollTrigger:{trigger:title,start:'top 88%',end:'bottom 55%',scrub:.4}}));
-  gsap.utils.toArray('.panel, .stat-card').forEach(card=>{
-    card.addEventListener('mouseenter',()=>gsap.to(card,{y:-5,duration:.25,ease:'power2.out',overwrite:'auto'}));
-    card.addEventListener('mouseleave',()=>gsap.to(card,{y:0,duration:.32,ease:'power2.out',overwrite:'auto'}));
-  });
-  ScrollTrigger.refresh();
-}
+function initMotion(){startFallbackMotion();}
 window.addEventListener('load',initMotion,{once:true});

@@ -8,9 +8,57 @@ from html import escape
 from typing import Any
 
 
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_NUMBER_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+    "ninety": 90, "hundred": 100,
+}
+
+
 def _normalize(text: str) -> str:
     """Create a language-neutral matching surface after speech has been translated."""
-    return re.sub(r"[^a-z0-9]+", " ", text.casefold()).strip()
+    return re.sub(r"[^a-z0-9]+", " ", text.casefold().translate(_DEVANAGARI_DIGITS)).strip()
+
+
+def _spoken_number(words: list[str]) -> int | None:
+    """Read a normalized English number phrase from Sarvam's translate mode."""
+    value = 0
+    current = 0
+    for word in words:
+        number = _NUMBER_WORDS.get(word)
+        if number is None:
+            return None
+        if number == 100:
+            current = max(1, current) * 100
+        else:
+            current += number
+    value += current
+    return value if 1 <= value <= 200 else None
+
+
+def _quantity_value(normalized: str, *, have_crop: bool, have_district: bool) -> int | None:
+    with_unit = re.search(r"\b(\d{1,3})\s*(?:quintal|quintals?|qtl)\b", normalized)
+    if with_unit and 1 <= int(with_unit.group(1)) <= 200:
+        return int(with_unit.group(1))
+
+    digit_values = [int(value) for value in re.findall(r"\b(\d{1,3})\b", normalized) if 1 <= int(value) <= 200]
+    # Translation sometimes drops the unit. Do not guess unless crop and district
+    # are already unambiguous and there is exactly one plausible quantity.
+    if have_crop and have_district and len(set(digit_values)) == 1:
+        return digit_values[0]
+
+    words = normalized.split()
+    for start in range(len(words)):
+        for end in range(start + 1, min(len(words), start + 3) + 1):
+            value = _spoken_number(words[start:end])
+            if value is not None and ("quintal" in words[end:end + 2] or (have_crop and have_district)):
+                return value
+    return None
 
 
 def _option_value(transcript: str, options: list[dict[str, str]]) -> str | None:
@@ -65,9 +113,9 @@ def extract_slots(text: str, *, crops: list[dict[str, str]], districts: list[dic
         result["crop"] = crop
     if district:
         result["district"] = district
-    quantity = re.search(r"\b(\d{1,3})\s*(?:quintal|quintals?|qtl)\b", normalized)
-    if quantity and 1 <= int(quantity.group(1)) <= 200:
-        result["qty_quintals"] = int(quantity.group(1))
+    quantity = _quantity_value(normalized, have_crop=bool(crop), have_district=bool(district))
+    if quantity is not None:
+        result["qty_quintals"] = quantity
     return result
 
 

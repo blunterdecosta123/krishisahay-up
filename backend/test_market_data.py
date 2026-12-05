@@ -313,6 +313,14 @@ class MarketDataTests(unittest.TestCase):
             extract_slots("I have 4 quintals of sesame in Barabanki", crops=options["crops"], districts=options["districts"]),
             {"crop": "sesamum", "district": "Barabanki", "qty_quintals": 4},
         )
+        self.assertEqual(
+            extract_slots("I have onion 5 in Badaun", crops=options["crops"], districts=options["districts"]),
+            {"crop": "onion", "district": "Badaun", "qty_quintals": 5},
+        )
+        self.assertEqual(
+            extract_slots("I have five quintals of onion in Badaun", crops=options["crops"], districts=options["districts"]),
+            {"crop": "onion", "district": "Badaun", "qty_quintals": 5},
+        )
 
     def test_ivr_recording_uses_the_shared_live_options_reply_path(self):
         from fastapi.testclient import TestClient

@@ -206,7 +206,7 @@ class MarketDataTests(unittest.TestCase):
             {"district": "Barabanki", "market": "Verified Wheat Mandi", "modal_price_inr_per_quintal": 2000,
              "reported_on": "2026-12-02", "freshness": "fresh", "source": "Agmarknet"},
         ]
-        with patch("main.latest_market_prices", side_effect=lambda crop, district: rows if crop == "wheat" else []):
+        with patch("main.latest_up_market_prices", side_effect=lambda crop, limit: rows if crop == "wheat" else []):
             response = TestClient(main.app).get("/api/v1/govt/distress?district=Barabanki")
         self.assertEqual(response.status_code, 200)
         alerts = response.json()["alerts"]

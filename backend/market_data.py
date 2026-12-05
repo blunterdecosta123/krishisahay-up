@@ -167,6 +167,7 @@ def _store_redis_records(records: list[dict[str, Any]]) -> None:
     markets: set[str] = set()
     crops: set[str] = set()
     districts: set[str] = set()
+    crop_labels: dict[str, str] = {}
     for record in records:
         record_id = _record_identity(record)
         score = str(_record_score(record["arrival_date"]))
@@ -179,6 +180,7 @@ def _store_redis_records(records: list[dict[str, Any]]) -> None:
         markets.add(f"{record['district']}\u001f{record['market']}")
         crops.add(crop)
         districts.add(record["district"])
+        crop_labels[crop] = str(record["commodity"])
     commands.extend([["ZADD", _redis_key("crop", crop), *values] for crop, values in by_crop.items()])
     commands.extend([["ZADD", _redis_key("crop-district", crop, district), *values] for (crop, district), values in by_crop_district.items()])
     if record_ids:
@@ -188,6 +190,9 @@ def _store_redis_records(records: list[dict[str, Any]]) -> None:
             ["SADD", _redis_key("crops"), *sorted(crops)],
             ["SADD", _redis_key("districts"), *sorted(districts)],
         ))
+    if crop_labels:
+        label_fields = [value for crop in sorted(crop_labels) for value in (crop, crop_labels[crop])]
+        commands.append(["HSET", _redis_key("crop-labels"), *label_fields])
     for offset in range(0, len(commands), 100):
         _redis_commands(commands[offset:offset + 100])
 
@@ -498,9 +503,15 @@ def market_price_history(crop_key: str, *, days: int = 30) -> list[dict[str, Any
 def market_options() -> dict[str, list[dict[str, str]]]:
     """Expose only commodities and districts actually present in imported UP records."""
     if _use_redis_store():
-        values = _redis_commands([["SMEMBERS", _redis_key("crops")], ["SMEMBERS", _redis_key("districts")]])
+        values = _redis_commands([
+            ["SMEMBERS", _redis_key("crops")],
+            ["SMEMBERS", _redis_key("districts")],
+            ["HGETALL", _redis_key("crop-labels")],
+        ])
         crops = sorted({str(value) for value in (values[0] if isinstance(values[0], list) else [])})
         districts = sorted({str(value) for value in (values[1] if isinstance(values[1], list) else [])})
+        raw_labels = values[2] if len(values) > 2 else {}
+        labels = {str(key): str(value) for key, value in raw_labels.items()} if isinstance(raw_labels, dict) else {}
     else:
         conn = _connect()
         try:
@@ -508,13 +519,7 @@ def market_options() -> dict[str, list[dict[str, str]]]:
             districts = [str(row[0]) for row in conn.execute("SELECT DISTINCT district FROM mandi_prices ORDER BY district COLLATE NOCASE").fetchall()]
         finally:
             conn.close()
-    labels: dict[str, str] = {}
-    if _use_redis_store():
-        for crop in crops:
-            rows = _redis_rows((_redis_commands([["ZREVRANGE", _redis_key("crop", crop), "0", "0"]])[0]) or [])
-            if rows:
-                labels[crop] = str(rows[0].get("commodity", crop))
-    else:
+    if not _use_redis_store():
         conn = _connect()
         try:
             labels = {str(row["crop_key"]): str(row["commodity"]) for row in conn.execute("SELECT crop_key, commodity FROM mandi_prices GROUP BY crop_key ORDER BY crop_key").fetchall()}

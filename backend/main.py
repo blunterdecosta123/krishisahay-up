@@ -20,7 +20,7 @@ from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, build_advisory
-from market_data import latest_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
+from market_data import latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from session_store import (
     SessionStoreUnavailable,
     analytics_store_status,
@@ -39,7 +39,7 @@ from whatsapp import WhatsAppUnavailable, download_media, incoming_messages, sen
 app = FastAPI(title="KrishiSahay UP voice gateway")
 TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
-DEFAULT_ORIGINS = "http://127.0.0.1:4173,http://localhost:4173"
+DEFAULT_ORIGINS = "http://127.0.0.1:4173,http://localhost:4173,https://krishisahay-up-1.onrender.com"
 ALLOWED_ORIGINS = {
     origin.strip().rstrip("/")
     for origin in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
@@ -367,26 +367,28 @@ async def govt_distress(district: str | None = None, commodity: str | None = Non
     if commodity and len(commodity) > 100:
         raise HTTPException(status_code=422, detail="Commodity is invalid")
     alerts = []
-    dimensions = market_options()
-    districts = [district] if district else [item["key"] for item in dimensions["districts"]]
+    requested_district = district.casefold() if district else None
     for crop in ([commodity] if commodity else list(MSP_TABLE)):
         reference = MSP_TABLE.get(crop, {}).get("current")
         if not reference:
             continue
-        for target_district in districts:
-            for row in latest_market_prices(crop, target_district):
-                price = row["modal_price_inr_per_quintal"]
-                floor = reference["rate_inr_per_quintal"]
-                if price < floor:
-                    alerts.append({
-                        "district": row["district"], "crop": crop, "market": row["market"],
-                        "modal_price_inr_per_quintal": price, "reference_floor_inr_per_quintal": floor,
-                        "gap_pct": round((floor - price) / floor * 100, 2),
-                        "severity": "high" if (floor - price) / floor >= 0.05 else "medium",
-                        "reported_on": row["reported_on"], "freshness": row["freshness"],
-                        "reference_name": reference["marketing_season"],
-                        "source": row["source"], "reference_url": reference["source_url"],
-                    })
+        # Read each commodity once across UP, rather than fetching every crop/district
+        # pair independently. This keeps the dashboard responsive as new districts arrive.
+        for row in latest_up_market_prices(crop, limit=2_000):
+            if requested_district and row["district"].casefold() != requested_district:
+                continue
+            price = row["modal_price_inr_per_quintal"]
+            floor = reference["rate_inr_per_quintal"]
+            if price < floor:
+                alerts.append({
+                    "district": row["district"], "crop": crop, "market": row["market"],
+                    "modal_price_inr_per_quintal": price, "reference_floor_inr_per_quintal": floor,
+                    "gap_pct": round((floor - price) / floor * 100, 2),
+                    "severity": "high" if (floor - price) / floor >= 0.05 else "medium",
+                    "reported_on": row["reported_on"], "freshness": row["freshness"],
+                    "reference_name": reference["marketing_season"],
+                    "source": row["source"], "reference_url": reference["source_url"],
+                })
     alerts.sort(key=lambda alert: (alert["gap_pct"], alert["reported_on"]), reverse=True)
     return {"alerts": alerts, "alert_count": len(alerts), "basis": "official_imports_vs_central_msp", "unavailable": "Non-MSP cost-floor alerts require verified district crop cost-of-cultivation data; no sample floors are used.", "demand_volume": None}
 

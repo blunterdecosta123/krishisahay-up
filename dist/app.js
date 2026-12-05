@@ -162,9 +162,16 @@ function populateOfficialOptions(options){
 async function refreshConsole(){
   const apiBase=getApiBase();if(!apiBase)return;
   try{
-    const [statusResponse,alertResponse,signalsResponse,optionsResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/govt/distress`),fetch(`${apiBase}/api/v1/analytics/signals?days=7`),fetch(`${apiBase}/api/v1/market/options`)]);
-    if(!statusResponse.ok||!alertResponse.ok||!optionsResponse.ok)throw new Error('console data unavailable');
-    const status=await statusResponse.json(),alertData=await alertResponse.json(),signals=signalsResponse.ok?await signalsResponse.json():null,options=await optionsResponse.json();populateOfficialOptions(options);currentAlerts=alertData.alerts||[];
+    // Connection-critical content is loaded first. Optional alerts and anonymous
+    // analytics must never make the whole console look offline.
+    const [statusResponse,optionsResponse]=await Promise.all([fetch(`${apiBase}/api/v1/market/status`),fetch(`${apiBase}/api/v1/market/options`)]);
+    if(!statusResponse.ok||!optionsResponse.ok)throw new Error('console data unavailable');
+    const status=await statusResponse.json(),options=await optionsResponse.json();populateOfficialOptions(options);
+    const [alertResult,signalsResult]=await Promise.allSettled([fetch(`${apiBase}/api/v1/govt/distress`),fetch(`${apiBase}/api/v1/analytics/signals?days=7`)]);
+    const alertResponse=alertResult.status==='fulfilled'?alertResult.value:null;
+    const signalsResponse=signalsResult.status==='fulfilled'?signalsResult.value:null;
+    const alertData=alertResponse?.ok?await alertResponse.json():{alerts:[],unavailable:'Official MSP alert status is temporarily unavailable.'};
+    const signals=signalsResponse?.ok?await signalsResponse.json():null;currentAlerts=alertData.alerts||[];
     document.getElementById('statMarkets').textContent=Number(status.stored_up_markets||0).toLocaleString('en-IN');
     document.getElementById('statFresh').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
     document.getElementById('statFreshNote').textContent=`${Number(status.fresh_up_records||0)} fresh · ${Number(status.stale_up_records||0)} stale records`;

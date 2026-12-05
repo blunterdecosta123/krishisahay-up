@@ -62,8 +62,12 @@ def _use_redis_store() -> bool:
 
 
 def _redis_settings() -> tuple[str, str]:
-    url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
-    token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    def environment_value(name: str) -> str:
+        value = os.getenv(name, "").strip()
+        return value[1:-1].strip() if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'} else value
+
+    url = environment_value("UPSTASH_REDIS_REST_URL").rstrip("/")
+    token = environment_value("UPSTASH_REDIS_REST_TOKEN")
     if not url or not token:
         raise RuntimeError("Upstash Redis market-data storage is not configured")
     return url, token
@@ -74,26 +78,32 @@ def _redis_commands(commands: list[list[str]]) -> list[Any]:
     url, token = _redis_settings()
     if not commands:
         return []
-    endpoint = url if len(commands) == 1 else f"{url}/pipeline"
-    payload: Any = commands[0] if len(commands) == 1 else commands
-    request = Request(
-        endpoint,
-        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        method="POST",
-    )
+
+    def send(batch: list[list[str]]) -> list[Any]:
+        endpoint = url if len(batch) == 1 else f"{url}/pipeline"
+        payload: Any = batch[0] if len(batch) == 1 else batch
+        request = Request(endpoint, data=json.dumps(payload, separators=(",", ":")).encode("utf-8"), headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST")
+        try:
+            with urlopen(request, timeout=20, context=ssl.create_default_context(cafile=certifi.where())) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except (HTTPError, OSError, TimeoutError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Redis market-data request failed ({type(exc).__name__})") from None
+        replies = body if isinstance(body, list) else [body]
+        results: list[Any] = []
+        for reply in replies:
+            if not isinstance(reply, dict) or reply.get("error"):
+                raise RuntimeError("Redis market-data storage rejected a request")
+            results.append(reply.get("result"))
+        return results
+
     try:
-        with urlopen(request, timeout=20, context=ssl.create_default_context(cafile=certifi.where())) as response:
-            body = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, OSError, TimeoutError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Redis market-data request failed ({type(exc).__name__})") from None
-    replies = body if isinstance(body, list) else [body]
-    results: list[Any] = []
-    for reply in replies:
-        if not isinstance(reply, dict) or reply.get("error"):
-            raise RuntimeError("Redis market-data storage rejected a request")
-        results.append(reply.get("result"))
-    return results
+        return send(commands)
+    except RuntimeError:
+        # Session storage proves the single-command REST endpoint is available.
+        # Some managed Redis gateways disable the optional pipeline route.
+        if len(commands) == 1:
+            raise
+        return [send([command])[0] for command in commands]
 
 
 def _redis_key(*parts: str) -> str:

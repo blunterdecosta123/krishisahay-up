@@ -314,6 +314,19 @@ class MarketDataTests(unittest.TestCase):
             {"crop": "sesamum", "district": "Barabanki", "qty_quintals": 4},
         )
 
+    def test_ivr_recording_uses_the_shared_live_options_reply_path(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        with patch("main._verify_twilio"), \
+             patch("main._download_twilio_recording", return_value=b"short-audio"), \
+             patch("main.transcribe_audio", return_value="I have 5 quintals of onion in Budaun"), \
+             patch("main._channel_reply", return_value="प्याज के लिए दर्ज सरकारी भाव उपलब्ध है।") as reply:
+            response = TestClient(main.app).post("/webhooks/twilio/voice/recording", data={"RecordingUrl": "https://recording.example/call"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("दर्ज सरकारी भाव", response.text)
+        reply.assert_called_once_with("I have 5 quintals of onion in Budaun", channel="ivr")
+
     def test_whatsapp_webhook_acknowledges_a_retry_without_sending_a_second_reply(self):
         """A Meta retry must never look like a new unsolicited farmer message."""
         import hashlib

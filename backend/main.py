@@ -253,15 +253,9 @@ async def twilio_voice_recording(request: Request):
         return Response(content=twiml_say("आवाज रिकॉर्ड नहीं हुई। कृपया दोबारा कॉल करें।"), media_type="application/xml")
     try:
         transcript = transcribe_audio(_download_twilio_recording(recording_url), filename="twilio-recording.wav")
-        slots = extract_slots(transcript)
-        missing = missing_slots(slots)
-        _record_signal("ivr", slots, complete=not missing)
-        if missing:
-            labels = {"crop": "फसल", "qty_quintals": "कितने क्विंटल", "district": "जिला"}
-            message = "जानकारी पूरी नहीं मिली। कृपया फिर कॉल करके " + " और ".join(labels[field] for field in missing) + " बोलें।"
-        else:
-            advisory = build_advisory(AdvisoryRequest(**slots))
-            message = concise_hindi_reply(advisory)
+        # Keep IVR and WhatsApp on the same live Agmarknet option catalogue.
+        # This also avoids a second, stale parser path for phone calls.
+        message = _channel_reply(transcript, channel="ivr")
     except (SpeechProviderUnavailable, ValueError) as exc:
         print(f"IVR processing error: {type(exc).__name__}")
         message = "अभी आपकी आवाज़ की जानकारी नहीं मिल सकी। कृपया कुछ देर बाद कॉल करें या व्हाट्सऐप पर लिखकर भेजें।"

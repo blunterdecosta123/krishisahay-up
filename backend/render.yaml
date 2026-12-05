@@ -18,6 +18,10 @@ services:
         sync: false
       - key: MARKET_DATA_STORE
         value: redis
+      # Keep the normal daily import small; temporarily set this to 10 for a
+      # one-time historical backfill, then return it to 2.
+      - key: AGMARKNET_LOOKBACK_DAYS
+        sync: false
       - key: PUBLIC_BASE_URL
         sync: false
       - key: TWILIO_ACCOUNT_SID

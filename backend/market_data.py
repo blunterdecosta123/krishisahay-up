@@ -255,10 +255,12 @@ def _read_agmarknet_page(report_date: str, page: int, *, fetcher=None) -> dict[s
 
 
 def _official_source_rows(*, fetcher=None) -> list[dict[str, Any]]:
-    """Fetch the latest two Agmarknet reporting dates, including every UP page."""
+    """Fetch configured recent Agmarknet reporting dates, including every UP page."""
     last_error: RuntimeError | None = None
     collected: list[dict[str, Any]] = []
-    lookback_days = max(1, min(int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), 7))
+    # Daily jobs retain a two-day overlap by default. A controlled backfill can
+    # request up to fourteen dates without permitting an unbounded source scan.
+    lookback_days = max(1, min(int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), 14))
     for offset in range(lookback_days):
         report_date = (datetime.now(IST).date() - timedelta(days=offset)).isoformat()
         try:

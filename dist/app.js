@@ -42,7 +42,7 @@ async function renderTrend(crop,toast=false){
   const button=document.getElementById('trendCropBtn'),name=cropLabel(crop);
   button.dataset.crop=crop;button.setAttribute('aria-label',`Selected crop: ${name}`);button.innerHTML=`${name} <span>⌄</span>`;
   document.querySelector('.trend-status').textContent='Loading imported history…';document.querySelector('.trend-change').textContent='—';document.querySelector('.trend-sub').textContent='Historical price movement is not a forecast.';
-  document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
+  const chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty');chartArea.classList.remove('chart-unavailable');emptyState.hidden=true;document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
   const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
   try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend);drawPriceHistory(data.series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
   catch(error){document.querySelector('.trend-status').textContent='Official history unavailable';if(toast)showToast('Could not load imported price history.');}
@@ -53,8 +53,8 @@ function applyTrend(trend){
   document.querySelector('.trend-sub').textContent=trend.forecast_available?'Forecast is generated from configured historical inputs.':'Imported price movement only · not a forecast';
 }
 function drawPriceHistory(series){
-  const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill');
-  if(series.length<2){document.querySelector('.trend-status').textContent=series.length?'One dated report':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?'A second reporting date is needed to show movement.':'No imported Agmarknet report for this commodity in Uttar Pradesh.';return;}
+  const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill'),chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty');
+  if(series.length<6){const needed=6-series.length;document.querySelector('.trend-status').textContent=series.length?'Not enough history':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?`${series.length} dated official reports · ${needed} more reporting date${needed===1?'':'s'} needed for a market-direction chart.`:'No imported Agmarknet report for this commodity in Uttar Pradesh.';chartArea.classList.add('chart-unavailable');emptyState.textContent=series.length?`Market direction will appear after ${needed} more dated official report${needed===1?'':'s'}.`:'No official history is available for this crop yet.';emptyState.hidden=false;return;}
   const prices=series.map(item=>Number(item.modal_price_inr_per_quintal)),low=Math.min(...prices),high=Math.max(...prices),span=Math.max(1,high-low);
   const points=prices.map((value,index)=>`${Math.round(index*600/(prices.length-1))},${Math.round(145-(value-low)/span*120)}`);
   const path=`M ${points.join(' L ')}`;line.setAttribute('d',path);fill.setAttribute('d',`${path} L 600,160 L 0,160 Z`);
@@ -181,8 +181,10 @@ async function refreshConsole(){
     document.getElementById('statQueriesNote').textContent=signals?`${Number(signals.completed_query_count||0).toLocaleString('en-IN')} complete · last ${signals.days} days · no personal data stored`:'Anonymized activity data is unavailable';
     document.getElementById('alertCount').textContent=String(currentAlerts.length);
     document.getElementById('alertBasis').textContent=alertData.unavailable;
-    document.getElementById('freshPercent').textContent=status.fresh_percent==null?'—':`${status.fresh_percent}%`;
-    document.querySelector('.freshness-bar span').style.width=`${status.fresh_percent||0}%`;
+    const freshnessPercent=status.fresh_percent==null?null:Math.max(0,Math.min(100,Number(status.fresh_percent)));
+    document.getElementById('freshPercent').textContent=freshnessPercent==null?'—':`${freshnessPercent}%`;
+    document.querySelector('.score-ring').style.setProperty('--freshness-percent',`${freshnessPercent??0}%`);
+    document.querySelector('.freshness-bar span').style.width=`${freshnessPercent??0}%`;
     document.getElementById('officialRecordCount').textContent=Number(status.stored_up_records||0).toLocaleString('en-IN');
     document.getElementById('staleRecordCount').textContent=Number(status.stale_up_records||0).toLocaleString('en-IN');
     document.getElementById('marketRecordCount').textContent=status.stored_up_records?`${Number(status.stored_up_records).toLocaleString('en-IN')} official UP observations archived`:'Official feed has no imported records';

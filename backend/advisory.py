@@ -160,9 +160,17 @@ def _round_cash(amount: float) -> int:
     return math.floor(amount + 0.5)
 
 
-def _official_price_comparisons(request: AdvisoryRequest) -> list[dict]:
+def _straight_line_km(start: tuple[float, float], end: tuple[float, float]) -> float:
+    """Fast geographic prefilter before asking the routing service for a road route."""
+    start_lon, start_lat = map(math.radians, start)
+    end_lon, end_lat = map(math.radians, end)
+    angle = math.acos(min(1.0, max(-1.0, math.sin(start_lat) * math.sin(end_lat) + math.cos(start_lat) * math.cos(end_lat) * math.cos(end_lon - start_lon))))
+    return 6371.0 * angle
+
+
+def _official_price_comparisons(request: AdvisoryRequest, rows: list[dict] | None = None) -> list[dict]:
     """Add location-aware routes and clearly provisional cost estimates."""
-    rows = latest_up_market_prices(request.crop)
+    rows = rows if rows is not None else latest_up_market_prices(request.crop, limit=2_000)
     comparisons = []
     origin = (
         (request.origin_longitude, request.origin_latitude)
@@ -178,12 +186,16 @@ def _official_price_comparisons(request: AdvisoryRequest) -> list[dict]:
         destination = yard or DISTRICT_CENTERS.get(row["district"])
         if destination is None:
             continue
+        # Road distance cannot be shorter than the straight-line distance. This
+        # avoids dozens of unnecessary external route calls for distant mandis.
+        if _straight_line_km(origin, destination) > request.radius_km:
+            continue
         distance = road_route_coordinates_km(origin, destination)
         if yard:
-            basis = "Farmer GPS" if request.origin_latitude is not None else "Origin district center"
+            basis = "Farmer GPS" if request.origin_latitude is not None else "Origin district-centroid proxy"
             basis += " to approximate Bhuvan mandi pin"
         else:
-            basis = "Farmer GPS to destination district-center proxy" if request.origin_latitude is not None else DISTANCE_BASIS
+            basis = "Farmer GPS to destination district-centroid proxy" if request.origin_latitude is not None else DISTANCE_BASIS
         item = {**row, "road_distance_km": distance, "distance_basis": basis}
         # A mandi with no routable distance cannot be verified as within radius.
         if distance is None or distance > request.radius_km:
@@ -202,12 +214,35 @@ def _official_price_comparisons(request: AdvisoryRequest) -> list[dict]:
     return comparisons
 
 
+def _nearest_official_reports(request: AdvisoryRequest, rows: list[dict]) -> list[dict]:
+    """Keep official prices visible when no report can be verified inside the route radius."""
+    origin = (
+        (request.origin_longitude, request.origin_latitude)
+        if request.origin_latitude is not None and request.origin_longitude is not None
+        else DISTRICT_CENTERS.get(request.district)
+    )
+    if origin is None:
+        return []
+    candidates = []
+    for row in rows:
+        destination = mandi_coordinates(row["market"]) or DISTRICT_CENTERS.get(row["district"])
+        if destination is None:
+            continue
+        candidates.append({
+            **row,
+            "approx_distance_km": round(_straight_line_km(origin, destination), 1),
+            "distance_basis": "Straight-line district/mandi proxy only; no road route or sale recommendation is implied.",
+        })
+    return sorted(candidates, key=lambda item: item["approx_distance_km"])[:3]
+
+
 def build_advisory(request: AdvisoryRequest) -> dict:
     qty = request.qty_quintals
     has_storage = request.cold_storage
+    up_observations = latest_up_market_prices(request.crop, limit=2_000)
     official_prices = latest_market_prices(request.crop, request.district)
-    up_observations = latest_up_market_prices(request.crop)
-    official_comparisons = _official_price_comparisons(request)
+    official_comparisons = _official_price_comparisons(request, up_observations)
+    nearest_reports = _nearest_official_reports(request, up_observations) if not official_comparisons else []
     ranked = [{
         "name": f"{row['market']}, {row['district']}",
         "district": row["district"],
@@ -244,9 +279,10 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "ranked_mandis": ranked[:4],
         "official_market_prices": official_prices,
         "official_price_comparisons": official_comparisons,
-        "official_prices_note": ("Official Agmarknet prices use the farmer's selected location for this request" if request.origin_latitude is not None else "Official prices use the selected district center as the origin") + "; mapped mandi points are approximate, and unmapped markets use district-center proxies. Net proceeds require configured transport and verified local fees." if official_comparisons else (f"UP-wide reports exist for this crop, but no verified route is available within {request.radius_km} km of the selected origin. Some districts do not yet have a curated routing anchor." if up_observations else "No official Agmarknet observation is currently archived for this commodity in Uttar Pradesh."),
+        "nearest_official_reports": nearest_reports,
+        "official_prices_note": ("Official Agmarknet prices use the farmer's selected location for this request" if request.origin_latitude is not None else "Official prices use the selected district-centroid proxy as the origin") + "; mapped mandi points are approximate, and unmapped markets use district-centroid proxies. Net proceeds require configured transport and verified local fees." if official_comparisons else (f"UP-wide reports exist for this crop, but no verified route is available within {request.radius_km} km of the selected origin." if up_observations else "No official Agmarknet observation is currently archived for this commodity in Uttar Pradesh."),
         "official_comparison_basis": {
-            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else (f"{request.district} district-center anchor" if request.district in DISTRICT_CENTERS else "No curated district-center anchor available"),
+            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else (f"{request.district} district-centroid proxy" if request.district in DISTRICT_CENTERS else "No district-centroid proxy available"),
             "distance_basis": DISTANCE_BASIS,
             "route_source": ROUTE_SOURCE,
             "transport_rate_card": "Operator configured; no estimate is shown until rates are configured",

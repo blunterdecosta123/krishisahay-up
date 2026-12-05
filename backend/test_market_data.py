@@ -215,6 +215,15 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(alerts[0]["reference_floor_inr_per_quintal"], 2585)
         self.assertEqual(alerts[0]["source"], "Agmarknet")
 
+    def test_bareilly_has_district_centroid_routing_fallback(self):
+        from advisory import AdvisoryRequest, _nearest_official_reports
+        from locations import DISTRICT_CENTERS
+        self.assertIn("Bareilly", DISTRICT_CENTERS)
+        rows = [{"district": "Badaun", "market": "Badayoun APMC", "commodity": "Potato", "reported_on": "2026-12-05", "freshness": "fresh", "modal_price_inr_per_quintal": 900, "source": "Agmarknet 2.0"}]
+        reports = _nearest_official_reports(AdvisoryRequest(crop="potato", qty_quintals=5, district="Bareilly"), rows)
+        self.assertEqual(reports[0]["district"], "Badaun")
+        self.assertGreater(reports[0]["approx_distance_km"], 0)
+
     def test_session_store_never_accepts_raw_transcripts(self):
         from fastapi.testclient import TestClient
         import main

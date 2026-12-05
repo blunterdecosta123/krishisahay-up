@@ -17,13 +17,51 @@ from urllib.request import Request, urlopen
 
 import certifi
 
-# (longitude, latitude), OpenStreetMap place centroids currently curated for routing.
+# (longitude, latitude), UP district-area centroids used only when a farmer has
+# not supplied GPS. The values were extracted from the DataMeet-derived Indian
+# district-boundary centroid dataset (2019), retrieved 2026-12-05:
+# https://github.com/infenia/indian-district-coordinates
+#
+# They are deliberately labeled as district-centroid proxies, not farm or mandi
+# coordinates. Mandi pins below still take precedence for destination routing.
 DISTRICT_CENTERS = {
-    "Barabanki": (81.1948375, 26.9274097),
-    "Lucknow": (80.9346001, 26.8381),
-    "Kannauj": (79.918795, 27.055236),
-    "Varanasi": (83.0076292, 25.3356491),
-    "Prayagraj": (81.8338005, 25.4381302),
+    "Agra": (78.075959, 27.036618), "Aligarh": (78.065697, 27.926324),
+    "Ambedkarnagar": (82.666411, 26.419352), "Amethi": (81.640569, 26.288362),
+    "Amroha": (78.33214, 28.812419), "Auraiya": (79.478625, 26.658651),
+    "Ayodhya": (81.998012, 26.657372), "Azamgarh": (83.067226, 26.045563),
+    "Badaun": (79.040974, 28.077989), "Baghpat": (77.308357, 29.057315),
+    "Bahraich": (81.492532, 27.698127), "Ballia": (84.102196, 25.877175),
+    "Balrampur": (82.375755, 27.484307), "Banda": (80.557285, 25.470587),
+    "Barabanki": (81.33244, 26.937839), "Bareilly": (79.431448, 28.458024),
+    "Basti": (82.62625, 26.820657), "Bhadohi(Sant Ravi Nagar)": (82.464186, 25.347567),
+    "Bijnor": (78.388523, 29.386101), "Bulandshahar": (78.015142, 28.362178),
+    "Chandauli": (83.258387, 25.141869), "Chitrakut": (81.076894, 25.206036),
+    "Deoria": (83.834855, 26.425545), "Etah": (78.718288, 27.515903),
+    "Etawah": (79.094886, 26.764233), "Farukhabad": (79.459018, 27.431573),
+    "Fatehpur": (80.808367, 25.874696), "Firozabad": (78.527417, 27.186801),
+    "Gautam Budh Nagar": (77.556434, 28.394058), "Ghaziabad": (77.475842, 28.767767),
+    "Ghazipur": (83.555349, 25.623803), "Gonda": (82.024892, 27.083218),
+    "Gorakhpur": (83.358825, 26.655395), "Hamirpur": (79.865367, 25.750927),
+    "Hardoi": (80.161315, 27.330088), "Hathras": (78.164689, 27.581254),
+    "Jalaun (Orai)": (79.386573, 26.091102), "Jaunpur": (82.575232, 25.745551),
+    "Jhansi": (78.950327, 25.508294), "Kannauj": (79.68727, 27.013755),
+    "Kanpur": (80.208857, 26.391629), "Kanpur Dehat": (79.853063, 26.440471),
+    "Kasganj": (78.845874, 27.773364), "Kaushambi": (81.414816, 25.498237),
+    "Khiri (Lakhimpur)": (80.6669, 28.120699), "Kushinagar": (83.93383, 26.861432),
+    "Lakhimpur": (80.6669, 28.120699), "Lalitpur": (78.56164, 24.654134),
+    "Lucknow": (80.90523, 26.841994), "Maharajganj": (83.530328, 27.20071),
+    "Mahoba": (79.72605, 25.363203), "Mainpuri": (79.051859, 27.182309),
+    "Mathura": (77.626142, 27.597803), "Mau(Maunathbhanjan)": (83.562014, 26.047597),
+    "Meerut": (77.78247, 29.035398), "Mirzapur": (82.608227, 24.986654),
+    "Muzaffarnagar": (77.725628, 29.415508), "Pillibhit": (79.994915, 28.530607),
+    "Pratapgarh": (81.829044, 25.872822), "Prayagraj": (81.960442, 25.304176),
+    "Raebarelli": (81.134556, 26.226046), "Rampur": (79.115806, 28.810489),
+    "Saharanpur": (77.546005, 29.950856), "Sambhal": (78.551997, 28.455998),
+    "Sant Kabir Nagar": (83.027066, 26.77672), "Shahjahanpur": (79.82124, 27.950546),
+    "Shamli": (77.282469, 29.500639), "Shravasti": (81.903875, 27.717954),
+    "Siddharth Nagar": (82.873484, 27.270051), "Sitapur": (80.85222, 27.516819),
+    "Sonbhadra": (83.051668, 24.408873), "Unnao": (80.560594, 26.609488),
+    "Varanasi": (82.913663, 25.388331),
 }
 # Source coordinates (WGS84) from Bhuvan Mandis. Values are approximate and
 # should be field-verified before production transport quotations.
@@ -40,7 +78,7 @@ MANDI_PINS = {
     "pahariya pandeypur": (82.997191, 25.352853),
 }
 ROUTE_SOURCE = "OSRM driving route · OSM road network"
-DISTANCE_BASIS = "Mandi pin where available; otherwise district-center proxy"
+DISTANCE_BASIS = "Mandi pin where available; otherwise UP district-centroid proxy"
 _route_cache: dict[tuple[float, float, float, float], tuple[float, float]] = {}
 _TLS = ssl.create_default_context(cafile=certifi.where())
 

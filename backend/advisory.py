@@ -348,7 +348,7 @@ def _nearest_official_reports(request: AdvisoryRequest, rows: list[dict]) -> lis
     return sorted(candidates, key=lambda item: item["approx_distance_km"])[:3]
 
 
-def build_advisory(request: AdvisoryRequest) -> dict:
+def build_advisory(request: AdvisoryRequest, *, include_schemes: bool = True) -> dict:
     qty = request.qty_quintals
     has_storage = request.cold_storage
     up_observations = latest_up_market_prices(request.crop, limit=2_000)
@@ -408,7 +408,9 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "best_mandi": best,
         "trend": trend,
         "arrival_forecast": forecast,
-        "official_schemes": official_schemes(crop=request.crop, district=request.district),
+        # External public scheme retrieval is intentionally excluded from IVR
+        # and WhatsApp replies so a slow portal cannot delay a farmer channel.
+        "official_schemes": official_schemes(crop=request.crop, district=request.district) if include_schemes else None,
         "recommendation": {"action": action, "reason": reason},
         "msp": ({
             "central_msp_eligible": True,

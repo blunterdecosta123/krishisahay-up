@@ -173,7 +173,7 @@ def _channel_reply(transcript: str, *, channel: str, conversation_id: str | None
                 pass
         labels = {"crop": "फसल", "qty_quintals": "कितने क्विंटल", "district": "जिला"}
         return "कृपया यह जानकारी भी भेजें: " + ", ".join(labels[field] for field in missing) + "।"
-    reply = concise_hindi_reply(build_advisory(AdvisoryRequest(**slots)))
+    reply = concise_hindi_reply(build_advisory(AdvisoryRequest(**slots), include_schemes=False))
     if conversation_id:
         try:
             clear_channel_context(channel, conversation_id)

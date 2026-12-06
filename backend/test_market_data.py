@@ -243,6 +243,17 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(response.json()["schemes"][0]["title"], "Official scheme")
         fetch.assert_called_once_with(crop="wheat", district="Barabanki")
 
+    def test_channel_reply_skips_optional_scheme_network_lookup(self):
+        from unittest.mock import patch
+        import main
+        options = {"crops": [{"key": "potato", "label": "Potato"}], "districts": [{"key": "Barabanki", "label": "Barabanki"}]}
+        advisory = {"slots": {"crop_label": "Aloo"}, "best_mandi": None, "recommendation": {"reason": "No report"}}
+        with patch("main.market_options", return_value=options), \
+             patch("main.build_advisory", return_value=advisory) as build, \
+             patch("main.concise_hindi_reply", return_value="उत्तर"):
+            self.assertEqual(main._channel_reply("5 quintal potato Barabanki", channel="ivr"), "उत्तर")
+        self.assertFalse(build.call_args.kwargs["include_schemes"])
+
     def test_distress_endpoint_only_flags_imported_prices_below_official_msp(self):
         from fastapi.testclient import TestClient
         from unittest.mock import patch

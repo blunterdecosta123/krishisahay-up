@@ -124,7 +124,7 @@ function renderOfficialSchemes(feed){
   if(!feed){panel.hidden=true;return;}
   panel.hidden=false;
   const heading=document.createElement('div');heading.className='official-scheme-heading';
-  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP scheme updates';title.appendChild(strong);
+  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP schemes & policies';title.appendChild(strong);
   const small=document.createElement('small');small.textContent=feed.available?(feed.crop_matched?'Crop-related official entries':'Latest official scheme entries'):'Live official listing unavailable';title.appendChild(small);heading.appendChild(title);
   const source=document.createElement('a');source.href=feed.source_url||'https://agridarshan.up.gov.in/';source.target='_blank';source.rel='noreferrer';source.textContent='Official portal ↗';heading.appendChild(source);panel.appendChild(heading);
   const notice=document.createElement('p');notice.className='official-scheme-notice';notice.textContent=feed.available?feed.notice:(feed.unavailable_reason||'The official scheme listing is currently unavailable.');panel.appendChild(notice);

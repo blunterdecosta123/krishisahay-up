@@ -54,5 +54,11 @@ services:
         sync: false
       - key: TRANSPORT_OWN_VEHICLE_PER_KM_INR
         sync: false
+      - key: POSTGIS_DATABASE_URL
+        sync: false
+      - key: UP_SCHEME_API_BASE
+        value: https://agridarshan.up.gov.in/api/
+      - key: SCHEME_CACHE_TTL_SECONDS
+        value: "21600"
       - key: ALLOWED_ORIGINS
         value: http://localhost:4173,https://krishi-sahay-up.decentisle512.chatgpt.site,https://krishisahay-up-1.onrender.com

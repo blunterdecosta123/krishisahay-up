@@ -27,7 +27,9 @@ The backend reads secrets from `backend/.env`; use `.env.example` as a template.
 - Short-lived Redis session APIs for IVR and WhatsApp slot collection. They store only advisory slots and conversation step, never phone numbers, raw audio, or transcripts.
 - Direct Agmarknet 2.0 UP market import, durable Redis archive, source reporting dates, and freshness status.
 - Official mandi price comparisons routed from the selected district or optional device location. Only routes verified within the selected radius are included.
-- Historical price movement from imported observations. This is not a forecast. Arrival tonnage is used only if the feed supplies it.
+- Historical price movement from imported observations, plus a conservative seven-day arrival-informed signal when at least 10 dated official reports include usable arrival tonnage. The signal never becomes a sell/hold recommendation and clearly reports its confidence and range.
+- Official UP Agriculture Department scheme and guideline listings fetched read-only from the public AgriDarshan service, cached for up to six hours. The app does not decide farmer eligibility, application status, funding availability, or district allocation.
+- Optional PostGIS location layer for district anchors and mandi pins. When it is not configured, the app safely continues with the reviewed Bhuvan pins and UP district-centroid proxies.
 - Dated, linked central MSP references and published UP paddy policy links. Live procurement center availability and farmer eligibility are not connected.
 - District distress signals comparing imported MSP crop observations with the applicable central MSP. Cost-floor and demand-volume alerts are unavailable because verified district cost and farmer activity data are not integrated.
 - UP Mandi Parishad console with alert filtering and CSV export from the current verified alert feed.
@@ -49,11 +51,19 @@ For every routed official mandi report, the app calculates `gross = official mod
 
 Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use district-center proxies. OSRM routing uses OpenStreetMap road data. Device coordinates are sent for the current route request and are not saved by this app.
 
+## Optional PostGIS and scheme configuration
+
+Set `POSTGIS_DATABASE_URL` to a managed PostgreSQL database with PostGIS available. On the first lookup, KrishiSahay creates the spatial tables and seeds the reviewed district-centre and mandi-pin records. An unavailable database falls back safely to those same reviewed in-app points; it never invents a location.
+
+By default, scheme updates use the public UP Agriculture Department AgriDarshan API. `UP_SCHEME_API_BASE` may only point to the official UP Agriculture hosts, and `SCHEME_CACHE_TTL_SECONDS` controls the cache (default: six hours). Scheme entries are source links, not an eligibility or benefit decision.
+
 ## Market data API
 
 - `GET /api/v1/market/status` reports configured feed and archived-record freshness.
 - `GET /api/v1/market/options` returns every commodity and district represented by the imported Agmarknet UP records.
-- `GET /api/v1/market/history?commodity=potato` returns imported daily history and measured week-over-week movement (no forecast).
+- `GET /api/v1/market/history?commodity=potato` returns imported daily history, measured movement, and an arrival-informed forecast only when its data-quality rules are met.
+- `GET /api/v1/spatial/status` reports whether managed PostGIS is serving spatial lookups or the reviewed fallback points are active.
+- `GET /api/v1/govt/schemes?crop=wheat&district=Barabanki` reads the public UP Agriculture Department scheme feed and returns its source link and retrieval status.
 - `GET /api/v1/mandis/compare?crop=potato&qty=10&district=Barabanki&radius_km=60` returns verified routes and official reports.
 - `GET /api/v1/govt/distress` returns signals supported by imported reports and official MSP references.
 - `POST /api/v1/advisory/query` returns the full deterministic farmer advisory.
@@ -73,4 +83,4 @@ WhatsApp text and short voice-note intake are ready at `GET`/`POST /webhooks/wha
 
 Before publishing the Meta app, set the app's Privacy Policy URL to the deployed static page at `/privacy.html`. The static site also provides `/data-deletion.html` for the corresponding data-deletion instructions. An unpublished Meta app receives dashboard test events only; it does not forward live WhatsApp messages to the callback.
 
-The architecture also calls for PostGIS, arrival-based forecasting, verified district cost floors, and scheme retrieval. A hosted daily Agmarknet sync must write to the shared Upstash Redis archive rather than the local SQLite development fallback.
+Verified district cost floors and live procurement-centre capacity remain future work. A hosted daily Agmarknet sync must write to the shared Upstash Redis archive rather than the local SQLite development fallback.

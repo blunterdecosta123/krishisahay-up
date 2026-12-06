@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import market_data
 import session_store
-from advisory import AdvisoryRequest, build_advisory
+from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory
 
 
 class FakeResponse:
@@ -213,6 +213,35 @@ class MarketDataTests(unittest.TestCase):
         ])
         self.assertFalse(response.json()["forecast_available"])
         self.assertEqual(TestClient(main.app).get("/api/v1/market/history?commodity=tomato").status_code, 200)
+
+    def test_arrival_forecast_requires_enough_official_arrival_history(self):
+        rows = [{"arrival_date": f"2026-12-{day:02d}", "modal_price": 1000 + day, "arrival_tonnes": 10 + day} for day in range(1, 10)]
+        forecast = arrival_informed_forecast(rows)
+        self.assertFalse(forecast["available"])
+        self.assertIn("10 dated official reports", forecast["reason"])
+
+    def test_arrival_forecast_uses_price_and_arrival_observations(self):
+        arrivals = [10, 15, 9, 18, 12, 21, 14, 23, 11, 19, 16, 25]
+        rows = [
+            {"arrival_date": f"2026-11-{index:02d}", "modal_price": 900 + 6 * index - 3 * arrival, "arrival_tonnes": arrival}
+            for index, arrival in enumerate(arrivals, 1)
+        ]
+        forecast = arrival_informed_forecast(rows)
+        self.assertTrue(forecast["available"])
+        self.assertEqual(forecast["method"], "arrival_aware_linear_regression")
+        self.assertEqual(forecast["observations"], len(rows))
+        self.assertIn("price_inr_per_quintal", forecast)
+
+    def test_scheme_endpoint_returns_the_official_source_payload(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        payload = {"available": True, "source_url": "https://agridarshan.up.gov.in/", "schemes": [{"title": "Official scheme", "summary": "", "url": "https://agridarshan.up.gov.in/"}]}
+        with patch("main.official_schemes", return_value=payload) as fetch:
+            response = TestClient(main.app).get("/api/v1/govt/schemes?crop=wheat&district=Barabanki")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["schemes"][0]["title"], "Official scheme")
+        fetch.assert_called_once_with(crop="wheat", district="Barabanki")
 
     def test_distress_endpoint_only_flags_imported_prices_below_official_msp(self):
         from fastapi.testclient import TestClient

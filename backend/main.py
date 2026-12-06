@@ -19,8 +19,10 @@ from fastapi import FastAPI, Query, Request, Response, WebSocket, WebSocketDisco
 from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
-from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, build_advisory
+from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory
+from locations import spatial_status
 from market_data import latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
+from schemes import official_schemes
 from session_store import (
     SessionStoreUnavailable,
     analytics_store_status,
@@ -192,6 +194,7 @@ async def health():
     return {
         "status": "ok", "provider": "sarvam", "configured": bool(os.getenv("SARVAM_API_KEY")),
         "market_data": "Agmarknet 2.0",
+        "spatial": spatial_status(),
         "session_store": session_store_status(),
         "anonymized_signals": analytics_store_status(),
     }
@@ -397,6 +400,21 @@ async def market_options_endpoint():
     return market_options()
 
 
+@app.get("/api/v1/spatial/status")
+async def spatial_layer_status():
+    """Configuration-safe status of PostGIS location lookups and fallback points."""
+    return spatial_status()
+
+
+@app.get("/api/v1/govt/schemes")
+async def govt_schemes(crop: str | None = None, district: str | None = None):
+    if crop is not None and len(crop) > 100:
+        raise HTTPException(status_code=422, detail="Crop is invalid")
+    if district is not None and len(district) > 100:
+        raise HTTPException(status_code=422, detail="District is invalid")
+    return official_schemes(crop=crop, district=district)
+
+
 @app.get("/api/v1/market/history")
 async def market_history(commodity: str):
     if not commodity or len(commodity) > 100:
@@ -406,7 +424,10 @@ async def market_history(commodity: str):
     for row in rows:
         daily.setdefault(row["arrival_date"], []).append(float(row["modal_price"]))
     series = [{"reported_on": day, "modal_price_inr_per_quintal": round(sum(prices) / len(prices), 2)} for day, prices in sorted(daily.items())]
-    return {"crop": commodity, "series": series, "trend": _observed_price_trend(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": False}
+    forecast = arrival_informed_forecast(rows)
+    trend = _observed_price_trend(rows)
+    trend["forecast_available"] = bool(forecast.get("available"))
+    return {"crop": commodity, "series": series, "trend": trend, "arrival_forecast": forecast, "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}
 
 
 @app.get("/api/v1/govt/distress")

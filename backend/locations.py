@@ -10,12 +10,19 @@ matching pin fall back to an explicitly labeled district-center anchor.
 from __future__ import annotations
 
 import json
+import os
 import ssl
+import threading
 import time
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import certifi
+
+try:  # Optional locally; required only when POSTGIS_DATABASE_URL is configured.
+    import psycopg
+except ImportError:  # pragma: no cover - exercised on deployments without PostGIS
+    psycopg = None
 
 # (longitude, latitude), UP district-area centroids used only when a farmer has
 # not supplied GPS. The values were extracted from the DataMeet-derived Indian
@@ -81,11 +88,149 @@ ROUTE_SOURCE = "OSRM driving route · OSM road network"
 DISTANCE_BASIS = "Mandi pin where available; otherwise UP district-centroid proxy"
 _route_cache: dict[tuple[float, float, float, float], tuple[float, float]] = {}
 _TLS = ssl.create_default_context(cafile=certifi.where())
+_spatial_lock = threading.Lock()
+_spatial_initialized = False
+_spatial_error: str | None = None
+_spatial_retry_after = 0.0
+
+
+def _postgis_dsn() -> str:
+    return os.getenv("POSTGIS_DATABASE_URL", "").strip()
+
+
+def _normalise_mandi_name(name: str) -> str:
+    return name.casefold().replace("(apmc)", "").replace("apmc", "").strip()
+
+
+def _initialize_postgis() -> bool:
+    """Create and seed the optional spatial reference layer once per process.
+
+    Routing continues with the reviewed in-repository points if a managed
+    PostGIS database is not configured or is temporarily unavailable.  This
+    keeps an infrastructure outage from changing an advisory into a failure.
+    """
+    global _spatial_initialized, _spatial_error, _spatial_retry_after
+    dsn = _postgis_dsn()
+    if not dsn:
+        return False
+    if _spatial_initialized:
+        return True
+    if time.monotonic() < _spatial_retry_after:
+        return False
+    if psycopg is None:
+        _spatial_error = "PostGIS driver is unavailable"
+        return False
+    with _spatial_lock:
+        if _spatial_initialized:
+            return True
+        try:
+            with psycopg.connect(dsn, connect_timeout=4) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+                    cursor.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS up_district_centers (
+                            district_name TEXT PRIMARY KEY,
+                            geom geometry(Point, 4326) NOT NULL,
+                            source TEXT NOT NULL,
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                        )
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS up_mandi_locations (
+                            mandi_key TEXT PRIMARY KEY,
+                            display_name TEXT NOT NULL,
+                            geom geometry(Point, 4326) NOT NULL,
+                            source TEXT NOT NULL,
+                            verified_at DATE,
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                        )
+                        """
+                    )
+                    cursor.execute("CREATE INDEX IF NOT EXISTS up_district_centers_geom_idx ON up_district_centers USING GIST (geom)")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS up_mandi_locations_geom_idx ON up_mandi_locations USING GIST (geom)")
+                    for district, (longitude, latitude) in DISTRICT_CENTERS.items():
+                        cursor.execute(
+                            """
+                            INSERT INTO up_district_centers (district_name, geom, source)
+                            VALUES (%s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s)
+                            ON CONFLICT (district_name) DO NOTHING
+                            """,
+                            (district, longitude, latitude, "DataMeet-derived district centroid (2019)"),
+                        )
+                    for alias, (longitude, latitude) in MANDI_PINS.items():
+                        cursor.execute(
+                            """
+                            INSERT INTO up_mandi_locations (mandi_key, display_name, geom, source)
+                            VALUES (%s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s)
+                            ON CONFLICT (mandi_key) DO NOTHING
+                            """,
+                            (alias, alias.title(), longitude, latitude, "Bhuvan / NRSC approximate mandi pin"),
+                        )
+            _spatial_initialized = True
+            _spatial_error = None
+            return True
+        except Exception as exc:  # Do not disclose hostnames or credentials in an API response.
+            _spatial_error = f"Spatial database unavailable ({type(exc).__name__})"
+            _spatial_retry_after = time.monotonic() + 60
+            return False
+
+
+def spatial_status() -> dict[str, object]:
+    """Safe deployment status for the optional PostGIS spatial layer."""
+    configured = bool(_postgis_dsn())
+    available = _initialize_postgis() if configured else False
+    return {
+        "configured": configured,
+        "available": available,
+        "storage": "postgis" if available else "curated_fallback",
+        "fallback": "Reviewed mandi pins and UP district-centroid proxies",
+        "detail": None if available else (_spatial_error or "POSTGIS_DATABASE_URL is not configured"),
+    }
+
+
+def district_coordinates(district: str) -> tuple[float, float] | None:
+    """Prefer an operator-maintained PostGIS point, then the reviewed fallback."""
+    if _initialize_postgis():
+        try:
+            with psycopg.connect(_postgis_dsn(), connect_timeout=4) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT ST_X(geom), ST_Y(geom) FROM up_district_centers WHERE lower(district_name)=lower(%s) LIMIT 1",
+                        (district,),
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        return (float(row[0]), float(row[1]))
+        except Exception as exc:
+            global _spatial_error
+            _spatial_error = f"Spatial database unavailable ({type(exc).__name__})"
+    return DISTRICT_CENTERS.get(district)
 
 
 def mandi_coordinates(market_name: str) -> tuple[float, float] | None:
-    """Match known APMC market names to curated Bhuvan points."""
-    name = market_name.casefold().replace("(apmc)", "").replace("apmc", "").strip()
+    """Match official market text to a PostGIS point or a reviewed Bhuvan pin."""
+    name = _normalise_mandi_name(market_name)
+    if _initialize_postgis():
+        try:
+            with psycopg.connect(_postgis_dsn(), connect_timeout=4) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT ST_X(geom), ST_Y(geom) FROM up_mandi_locations
+                        WHERE %s LIKE '%%' || mandi_key || '%%'
+                        ORDER BY length(mandi_key) DESC LIMIT 1
+                        """,
+                        (name,),
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        return (float(row[0]), float(row[1]))
+        except Exception as exc:
+            global _spatial_error
+            _spatial_error = f"Spatial database unavailable ({type(exc).__name__})"
     # Prefer longer names first so e.g. Chhibramau is not reduced to Kannauj.
     for alias in sorted(MANDI_PINS, key=len, reverse=True):
         if alias in name:

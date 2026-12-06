@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, model_validator
 from market_data import latest_market_prices, latest_up_market_prices, market_price_history
-from locations import DISTANCE_BASIS, DISTRICT_CENTERS, ROUTE_SOURCE, mandi_coordinates, road_route_coordinates_km
+from locations import DISTANCE_BASIS, ROUTE_SOURCE, district_coordinates, mandi_coordinates, road_route_coordinates_km
+from schemes import official_schemes
 
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -160,7 +161,109 @@ def _observed_price_trend(rows: list[dict]) -> dict:
             else:
                 old = new = 0
             arrivals_change = ((new - old) / old * 100) if old else None
-    return {"label": label, "direction": direction, "delta_pct": round(delta, 2) if delta is not None else None, "arrivals_change": round(arrivals_change, 2) if arrivals_change is not None else None, "source": "official_imports_week_over_week", "observations": len(days), "forecast_available": False}
+    return {"label": label, "direction": direction, "delta_pct": round(delta, 2) if delta is not None else None, "arrivals_change": round(arrivals_change, 2) if arrivals_change is not None else None, "source": "official_imports_week_over_week", "observations": len(days)}
+
+
+def _solve_linear_system(matrix: list[list[float]], values: list[float]) -> list[float] | None:
+    """Small dependency-free Gaussian solver used by the transparent forecast."""
+    augmented = [row[:] + [value] for row, value in zip(matrix, values)]
+    size = len(values)
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda row: abs(augmented[row][column]))
+        if abs(augmented[pivot][column]) < 1e-9:
+            return None
+        augmented[column], augmented[pivot] = augmented[pivot], augmented[column]
+        divisor = augmented[column][column]
+        augmented[column] = [value / divisor for value in augmented[column]]
+        for row in range(size):
+            if row == column:
+                continue
+            factor = augmented[row][column]
+            augmented[row] = [value - factor * pivot_value for value, pivot_value in zip(augmented[row], augmented[column])]
+    return [augmented[row][-1] for row in range(size)]
+
+
+def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
+    """Forecast a short horizon only when official price *and arrival* history supports it.
+
+    The model is deliberately modest: daily UP average modal price is fitted to
+    elapsed day and daily reported arrivals. It never changes the selling
+    recommendation and it returns unavailable when either signal is too thin.
+    """
+    daily: dict[str, dict[str, list[float]]] = {}
+    for row in rows:
+        arrival = row.get("arrival_tonnes")
+        try:
+            price = float(row["modal_price"])
+            arrival_value = float(arrival) if arrival is not None else None
+        except (TypeError, ValueError, KeyError):
+            continue
+        if arrival_value is None or arrival_value <= 0:
+            continue
+        bucket = daily.setdefault(str(row.get("arrival_date", "")), {"prices": [], "arrivals": []})
+        bucket["prices"].append(price)
+        bucket["arrivals"].append(arrival_value)
+    samples = [
+        (day, sum(values["prices"]) / len(values["prices"]), sum(values["arrivals"]) / len(values["arrivals"]))
+        for day, values in sorted(daily.items()) if day and values["prices"] and values["arrivals"]
+    ]
+    if len(samples) < 10:
+        return {
+            "available": False,
+            "reason": "At least 10 dated official reports with arrival quantities are required.",
+            "observations": len(samples),
+            "arrival_observations": len(samples),
+            "method": "arrival_aware_linear_regression",
+        }
+    # Use the newest 30 reported days; older seasonal behaviour is not implied.
+    samples = samples[-30:]
+    average_arrival = sum(item[2] for item in samples) / len(samples)
+    arrival_scale = max(1e-6, sum((item[2] - average_arrival) ** 2 for item in samples) / len(samples)) ** 0.5
+    design = [[1.0, float(index), (arrival - average_arrival) / arrival_scale] for index, (_, _, arrival) in enumerate(samples)]
+    prices = [price for _, price, _ in samples]
+    normal = [[sum(row[left] * row[right] for row in design) for right in range(3)] for left in range(3)]
+    targets = [sum(row[column] * price for row, price in zip(design, prices)) for column in range(3)]
+    coefficients = _solve_linear_system(normal, targets)
+    if coefficients is None:
+        return {
+            "available": False,
+            "reason": "Arrival history does not vary enough for a reliable model.",
+            "observations": len(samples),
+            "arrival_observations": len(samples),
+            "method": "arrival_aware_linear_regression",
+        }
+    fitted = [sum(coefficient * feature for coefficient, feature in zip(coefficients, row)) for row in design]
+    mean_price = sum(prices) / len(prices)
+    residual_sum = sum((actual - predicted) ** 2 for actual, predicted in zip(prices, fitted))
+    total_sum = sum((actual - mean_price) ** 2 for actual in prices)
+    r_squared = 1 - residual_sum / total_sum if total_sum > 1e-9 else 0.0
+    if r_squared < 0.12:
+        return {
+            "available": False,
+            "reason": "Recent official arrivals do not show a stable enough relationship with price.",
+            "observations": len(samples),
+            "arrival_observations": len(samples),
+            "method": "arrival_aware_linear_regression",
+            "fit_r_squared": round(r_squared, 2),
+        }
+    forecast_features = [1.0, float(len(samples) - 1 + horizon_days), (samples[-1][2] - average_arrival) / arrival_scale]
+    forecast_value = max(0.0, sum(coefficient * feature for coefficient, feature in zip(coefficients, forecast_features)))
+    degrees_of_freedom = max(1, len(samples) - 3)
+    error_margin = max(25.0, (residual_sum / degrees_of_freedom) ** 0.5 * 1.65)
+    confidence = "moderate" if len(samples) >= 18 and r_squared >= 0.45 else "low"
+    return {
+        "available": True,
+        "method": "arrival_aware_linear_regression",
+        "horizon_days": horizon_days,
+        "as_of": samples[-1][0],
+        "price_inr_per_quintal": _round_cash(forecast_value),
+        "range_inr_per_quintal": {"low": _round_cash(max(0, forecast_value - error_margin)), "high": _round_cash(forecast_value + error_margin)},
+        "confidence": confidence,
+        "observations": len(samples),
+        "arrival_observations": len(samples),
+        "fit_r_squared": round(r_squared, 2),
+        "disclaimer": "Experimental seven-day planning signal from imported official price and arrival reports; it is not a buyer offer or a sell/hold recommendation.",
+    }
 
 
 def _round_cash(amount: float) -> int:
@@ -183,7 +286,7 @@ def _official_price_comparisons(request: AdvisoryRequest, rows: list[dict] | Non
     origin = (
         (request.origin_longitude, request.origin_latitude)
         if request.origin_latitude is not None and request.origin_longitude is not None
-        else DISTRICT_CENTERS.get(request.district)
+        else district_coordinates(request.district)
     )
     # We do not invent a district coordinate. Farmers outside the curated routing
     # coverage still receive their own district's official observations.
@@ -191,7 +294,7 @@ def _official_price_comparisons(request: AdvisoryRequest, rows: list[dict] | Non
         return []
     for row in rows:
         yard = mandi_coordinates(row["market"])
-        destination = yard or DISTRICT_CENTERS.get(row["district"])
+        destination = yard or district_coordinates(row["district"])
         if destination is None:
             continue
         # Road distance cannot be shorter than the straight-line distance. This
@@ -228,13 +331,13 @@ def _nearest_official_reports(request: AdvisoryRequest, rows: list[dict]) -> lis
     origin = (
         (request.origin_longitude, request.origin_latitude)
         if request.origin_latitude is not None and request.origin_longitude is not None
-        else DISTRICT_CENTERS.get(request.district)
+        else district_coordinates(request.district)
     )
     if origin is None:
         return []
     candidates = []
     for row in rows:
-        destination = mandi_coordinates(row["market"]) or DISTRICT_CENTERS.get(row["district"])
+        destination = mandi_coordinates(row["market"]) or district_coordinates(row["district"])
         if destination is None:
             continue
         candidates.append({
@@ -267,7 +370,10 @@ def build_advisory(request: AdvisoryRequest) -> dict:
     } for row in official_comparisons]
     ranked.sort(key=lambda row: row["net_take_home_inr"] if row["net_take_home_inr"] is not None else row["modal_price_inr_per_quintal"], reverse=True)
     best = ranked[0] if ranked and ranked[0]["net_take_home_inr"] is not None else None
-    trend = _observed_price_trend(market_price_history(request.crop))
+    history = market_price_history(request.crop)
+    trend = _observed_price_trend(history)
+    forecast = arrival_informed_forecast(history)
+    trend["forecast_available"] = bool(forecast.get("available"))
     if not official_comparisons:
         action = "data_unavailable"
         crop_label = CROP_LABELS.get(request.crop, request.crop.replace("-", " ").title())
@@ -278,7 +384,7 @@ def build_advisory(request: AdvisoryRequest) -> dict:
     eligible = request.crop in MSP_ELIGIBLE
     return {
         "data_mode": "official_imports_only",
-        "data_warning": "Only imported official observations are shown. Missing costs, forecasts, and market reports are left unavailable rather than estimated from sample values.",
+        "data_warning": "Only imported official observations are shown. Missing costs and market reports are left unavailable rather than estimated from sample values. Forecasts appear only when enough official arrival history supports them.",
         "slots": {
             "crop": request.crop,
             "crop_label": CROP_LABELS.get(request.crop, request.crop.replace("-", " ").title()),
@@ -294,13 +400,15 @@ def build_advisory(request: AdvisoryRequest) -> dict:
         "nearest_official_reports": nearest_reports,
         "official_prices_note": ("Official Agmarknet prices use the farmer's selected location for this request" if request.origin_latitude is not None else "Official prices use the selected district-centroid proxy as the origin") + "; mapped mandi points are approximate, and unmapped markets use district-centroid proxies. Net proceeds require configured transport and verified local fees." if official_comparisons else (f"UP-wide reports exist for this crop, but no verified route is available within {request.radius_km} km of the selected origin." if up_observations else "No official Agmarknet observation is currently archived for this commodity in Uttar Pradesh."),
         "official_comparison_basis": {
-            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else (f"{request.district} district-centroid proxy" if request.district in DISTRICT_CENTERS else "No district-centroid proxy available"),
+            "origin": "Farmer-selected device location (used for this request only)" if request.origin_latitude is not None else (f"{request.district} district-centroid proxy" if district_coordinates(request.district) else "No district-centroid proxy available"),
             "distance_basis": DISTANCE_BASIS,
             "route_source": ROUTE_SOURCE,
             "transport_rate_card": "Operator configured; no estimate is shown until rates are configured",
         },
         "best_mandi": best,
         "trend": trend,
+        "arrival_forecast": forecast,
+        "official_schemes": official_schemes(crop=request.crop, district=request.district),
         "recommendation": {"action": action, "reason": reason},
         "msp": ({
             "central_msp_eligible": True,

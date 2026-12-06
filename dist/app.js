@@ -35,7 +35,7 @@ function renderAdvisory(){
   const qty=qtyField.value?Math.max(1,Math.min(200,Number(qtyField.value)||1)):null;if(qty&&qtyField.value!==String(qty))qtyField.value=qty;
   document.getElementById('resultTitle').textContent=qty?`${cropLabel(crop)} · ${qty} quintal${qty===1?'':'s'}`:'No advisory yet';
   document.getElementById('resultLocation').textContent=`${district}, Uttar Pradesh`;
-  if(!lastAdvisory){document.getElementById('recommendation').textContent='Generate an advisory to check official reports';document.getElementById('recommendationText').textContent='No local sample prices or forecast are substituted.';document.getElementById('officialPricePanel').hidden=true;document.getElementById('guardrailNote').hidden=true;document.getElementById('procurementNote').hidden=true;}
+  if(!lastAdvisory){document.getElementById('recommendation').textContent='Generate an advisory to check official reports';document.getElementById('recommendationText').textContent='No local sample prices or forecast are substituted.';document.getElementById('officialPricePanel').hidden=true;document.getElementById('officialSchemePanel').hidden=true;document.getElementById('guardrailNote').hidden=true;document.getElementById('procurementNote').hidden=true;}
   return {crop,qty,district,best:lastAdvisory?.best_mandi,rows:lastAdvisory?.ranked_mandis||[],signal:lastAdvisory?.trend};
 }
 async function renderTrend(crop,toast=false){
@@ -44,13 +44,13 @@ async function renderTrend(crop,toast=false){
   document.querySelector('.trend-status').textContent='Loading imported history…';document.querySelector('.trend-change').textContent='—';document.querySelector('.trend-sub').textContent='Historical price movement is not a forecast.';
   const chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty');chartArea.classList.remove('chart-unavailable');emptyState.hidden=true;document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
   const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
-  try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend);drawPriceHistory(data.series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
+  try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend,data.arrival_forecast);drawPriceHistory(data.series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
   catch(error){document.querySelector('.trend-status').textContent='Official history unavailable';if(toast)showToast('Could not load imported price history.');}
 }
-function applyTrend(trend){
+function applyTrend(trend,forecast=null){
   document.querySelector('.trend-status').textContent=trend.label;
   document.querySelector('.trend-change').textContent=trend.delta_pct==null?'—':`${trend.delta_pct>0?'+':''}${trend.delta_pct}%`;
-  document.querySelector('.trend-sub').textContent=trend.forecast_available?'Forecast is generated from configured historical inputs.':'Imported price movement only · not a forecast';
+  document.querySelector('.trend-sub').textContent=forecast?.available?`Arrival-informed 7-day signal: ${inr(forecast.price_inr_per_quintal)}/q (${forecast.confidence} confidence; not a sell/hold call).`:'Imported price movement only · arrival forecast appears after enough official reports.';
 }
 function drawPriceHistory(series){
   const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill'),chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty');
@@ -83,7 +83,8 @@ function renderBackendAdvisory(data){
   if(best?.net_take_home_inr!=null){const distance=best.road_distance_km==null?'the verified route':`${best.road_distance_km} km by road`;recommendationTitle.textContent=`Best estimated net · ${best.name}`;recommendationText.textContent=`Official modal price ${inr(best.modal_price_inr_per_quintal)}/q × ${slots.qty_quintals} quintals = ${inr(best.gross_revenue_inr)} gross. Less ${inr(best.transport_inr)} configured transport over ${distance}: ${inr(best.net_take_home_inr)} estimated net. Reported ${formatReportedAt(best.reported_at)}; local mandi, loading and storage fees are excluded.`;}else{recommendationTitle.textContent=rows.length?'Compare dated official reports':nearest.length?'Closest official reports outside selected radius':'No nearby official comparison available';recommendationText.textContent=recommendation.reason;}
   renderMspGuardrail(msp);
   renderProcurementGuidance(procurement);
-  applyTrend(trend);
+  renderOfficialSchemes(data.official_schemes);
+  applyTrend(trend,data.arrival_forecast);
   lastAdvisory=data;
 }
 function renderMspGuardrail(msp){
@@ -117,6 +118,18 @@ function renderProcurementGuidance(procurement){
   const link=document.createElement('a');link.href=procurement.registration_url;link.target='_blank';link.rel='noreferrer';link.textContent=procurement.program_available?'e-Mandi registration & status':'Check e-Mandi';note.appendChild(link);
   if(procurement.program_available&&procurement.policy_source_url){const source=document.createElement('a');source.href=procurement.policy_source_url;source.target='_blank';source.rel='noreferrer';source.textContent='UP policy';note.appendChild(source);}
   if(procurement.program_available&&procurement.status_source_url){const update=document.createElement('a');update.href=procurement.status_source_url;update.target='_blank';update.rel='noreferrer';update.textContent='5 Nov center update';note.appendChild(update);}
+}
+function renderOfficialSchemes(feed){
+  const panel=document.getElementById('officialSchemePanel');panel.replaceChildren();
+  if(!feed){panel.hidden=true;return;}
+  panel.hidden=false;
+  const heading=document.createElement('div');heading.className='official-scheme-heading';
+  const title=document.createElement('div');const strong=document.createElement('strong');strong.textContent='Official UP scheme updates';title.appendChild(strong);
+  const small=document.createElement('small');small.textContent=feed.available?(feed.crop_matched?'Crop-related official entries':'Latest official scheme entries'):'Live official listing unavailable';title.appendChild(small);heading.appendChild(title);
+  const source=document.createElement('a');source.href=feed.source_url||'https://agridarshan.up.gov.in/';source.target='_blank';source.rel='noreferrer';source.textContent='Official portal ↗';heading.appendChild(source);panel.appendChild(heading);
+  const notice=document.createElement('p');notice.className='official-scheme-notice';notice.textContent=feed.available?feed.notice:(feed.unavailable_reason||'The official scheme listing is currently unavailable.');panel.appendChild(notice);
+  if(!feed.available)return;
+  const list=document.createElement('div');list.className='official-scheme-list';(feed.schemes||[]).slice(0,5).forEach(item=>{const row=document.createElement('a');row.className='official-scheme-row';row.href=item.url||feed.source_url;row.target='_blank';row.rel='noreferrer';const name=document.createElement('strong');name.textContent=item.title;row.appendChild(name);if(item.summary){const summary=document.createElement('span');summary.textContent=item.summary;row.appendChild(summary);}const arrow=document.createElement('i');arrow.textContent='↗';row.appendChild(arrow);list.appendChild(row);});panel.appendChild(list);
 }
 function renderOfficialMarketPrices(rows,note,slots,proximityOnly=false){
   const panel=document.getElementById('officialPricePanel');panel.replaceChildren();panel.hidden=false;

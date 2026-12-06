@@ -183,12 +183,66 @@ def _solve_linear_system(matrix: list[list[float]], values: list[float]) -> list
     return [augmented[row][-1] for row in range(size)]
 
 
-def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
-    """Forecast a short horizon only when official price *and arrival* history supports it.
+def _arrival_linear_fit(samples: list[tuple[str, float, float]]) -> tuple[list[float], float, float] | None:
+    """Fit price to elapsed day and reported arrivals, returning fit quality.
 
-    The model is deliberately modest: daily UP average modal price is fitted to
-    elapsed day and daily reported arrivals. It never changes the selling
-    recommendation and it returns unavailable when either signal is too thin.
+    This intentionally stays dependency-free and transparent.  A more complex
+    model is not useful until this product has considerably more daily history.
+    """
+    if len(samples) < 3:
+        return None
+    average_arrival = sum(item[2] for item in samples) / len(samples)
+    arrival_scale = max(1e-6, sum((item[2] - average_arrival) ** 2 for item in samples) / len(samples)) ** 0.5
+    design = [[1.0, float(index), (arrival - average_arrival) / arrival_scale] for index, (_, _, arrival) in enumerate(samples)]
+    prices = [price for _, price, _ in samples]
+    normal = [[sum(row[left] * row[right] for row in design) for right in range(3)] for left in range(3)]
+    targets = [sum(row[column] * price for row, price in zip(design, prices)) for column in range(3)]
+    coefficients = _solve_linear_system(normal, targets)
+    if coefficients is None:
+        return None
+    fitted = [sum(coefficient * feature for coefficient, feature in zip(coefficients, row)) for row in design]
+    mean_price = sum(prices) / len(prices)
+    residual_sum = sum((actual - predicted) ** 2 for actual, predicted in zip(prices, fitted))
+    total_sum = sum((actual - mean_price) ** 2 for actual in prices)
+    r_squared = 1 - residual_sum / total_sum if total_sum > 1e-9 else 0.0
+    return coefficients, r_squared, residual_sum
+
+
+def _arrival_linear_prediction(samples: list[tuple[str, float, float]], horizon_days: int) -> tuple[float, float, float] | None:
+    fit = _arrival_linear_fit(samples)
+    if fit is None:
+        return None
+    coefficients, r_squared, residual_sum = fit
+    average_arrival = sum(item[2] for item in samples) / len(samples)
+    arrival_scale = max(1e-6, sum((item[2] - average_arrival) ** 2 for item in samples) / len(samples)) ** 0.5
+    # Future arrivals are not known.  Use the last official arrival rather than
+    # leaking a future observation into validation or making an invented claim.
+    last_arrival = samples[-1][2]
+    features = [1.0, float(len(samples) - 1 + horizon_days), (last_arrival - average_arrival) / arrival_scale]
+    prediction = max(0.0, sum(coefficient * feature for coefficient, feature in zip(coefficients, features)))
+    return prediction, r_squared, residual_sum
+
+
+def _damped_trend_prediction(samples: list[tuple[str, float, float]], horizon_days: int) -> float | None:
+    """A conservative trend model, damped to avoid extrapolating short spikes."""
+    window = samples[-min(14, len(samples)):]
+    if len(window) < 4:
+        return None
+    x_mean = (len(window) - 1) / 2
+    y_mean = sum(price for _, price, _ in window) / len(window)
+    denominator = sum((index - x_mean) ** 2 for index in range(len(window)))
+    if denominator <= 1e-9:
+        return None
+    slope = sum((index - x_mean) * (price - y_mean) for index, (_, price, _) in enumerate(window)) / denominator
+    return max(0.0, window[-1][1] + slope * horizon_days * 0.65)
+
+
+def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
+    """Return a short-horizon forecast only after rolling backtests beat naive.
+
+    The ensemble combines arrival-aware regression and a damped price trend. It
+    never changes a sell/hold decision, and it remains unavailable if the model
+    cannot outperform the last-observed-price baseline on recent official data.
     """
     daily: dict[str, dict[str, list[float]]] = {}
     for row in rows:
@@ -213,47 +267,73 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
             "reason": "At least 10 dated official reports with arrival quantities are required.",
             "observations": len(samples),
             "arrival_observations": len(samples),
-            "method": "arrival_aware_linear_regression",
+            "method": "backtested_arrival_trend_ensemble",
         }
     # Use the newest 30 reported days; older seasonal behaviour is not implied.
     samples = samples[-30:]
-    average_arrival = sum(item[2] for item in samples) / len(samples)
-    arrival_scale = max(1e-6, sum((item[2] - average_arrival) ** 2 for item in samples) / len(samples)) ** 0.5
-    design = [[1.0, float(index), (arrival - average_arrival) / arrival_scale] for index, (_, _, arrival) in enumerate(samples)]
-    prices = [price for _, price, _ in samples]
-    normal = [[sum(row[left] * row[right] for row in design) for right in range(3)] for left in range(3)]
-    targets = [sum(row[column] * price for row, price in zip(design, prices)) for column in range(3)]
-    coefficients = _solve_linear_system(normal, targets)
-    if coefficients is None:
+    fit = _arrival_linear_fit(samples)
+    if fit is None:
         return {
             "available": False,
             "reason": "Arrival history does not vary enough for a reliable model.",
             "observations": len(samples),
             "arrival_observations": len(samples),
-            "method": "arrival_aware_linear_regression",
+            "method": "backtested_arrival_trend_ensemble",
         }
-    fitted = [sum(coefficient * feature for coefficient, feature in zip(coefficients, row)) for row in design]
-    mean_price = sum(prices) / len(prices)
-    residual_sum = sum((actual - predicted) ** 2 for actual, predicted in zip(prices, fitted))
-    total_sum = sum((actual - mean_price) ** 2 for actual in prices)
-    r_squared = 1 - residual_sum / total_sum if total_sum > 1e-9 else 0.0
+    _, r_squared, residual_sum = fit
     if r_squared < 0.12:
         return {
             "available": False,
             "reason": "Recent official arrivals do not show a stable enough relationship with price.",
             "observations": len(samples),
             "arrival_observations": len(samples),
-            "method": "arrival_aware_linear_regression",
+            "method": "backtested_arrival_trend_ensemble",
             "fit_r_squared": round(r_squared, 2),
         }
-    forecast_features = [1.0, float(len(samples) - 1 + horizon_days), (samples[-1][2] - average_arrival) / arrival_scale]
-    forecast_value = max(0.0, sum(coefficient * feature for coefficient, feature in zip(coefficients, forecast_features)))
+    # Evaluate candidates on dates they had not seen.  This is a meaningful
+    # quality gate with 10--30 points, unlike an impressive-looking neural net
+    # trained and judged on the same tiny series.
+    validation_start = max(6, len(samples) - 8)
+    errors: dict[str, list[float]] = {"naive_last_price": [], "arrival_aware_linear": [], "damped_trend": []}
+    for cutoff in range(validation_start, len(samples)):
+        train, actual = samples[:cutoff], samples[cutoff][1]
+        errors["naive_last_price"].append(abs(actual - train[-1][1]))
+        arrival_prediction = _arrival_linear_prediction(train, 1)
+        if arrival_prediction is not None:
+            errors["arrival_aware_linear"].append(abs(actual - arrival_prediction[0]))
+        trend_prediction = _damped_trend_prediction(train, 1)
+        if trend_prediction is not None:
+            errors["damped_trend"].append(abs(actual - trend_prediction))
+    baseline_mae = sum(errors["naive_last_price"]) / len(errors["naive_last_price"])
+    candidate_mae = {name: sum(values) / len(values) for name, values in errors.items() if name != "naive_last_price" and values}
+    eligible = {name: value for name, value in candidate_mae.items() if value < baseline_mae * 0.97}
+    if not eligible:
+        return {
+            "available": False,
+            "reason": "Backtesting did not beat the last official price baseline; no forecast is shown.",
+            "observations": len(samples),
+            "arrival_observations": len(samples),
+            "method": "backtested_arrival_trend_ensemble",
+            "fit_r_squared": round(r_squared, 2),
+            "validation_points": len(errors["naive_last_price"]),
+            "baseline_mae_inr_per_quintal": _round_cash(baseline_mae),
+        }
+    predictions: dict[str, float] = {}
+    arrival_prediction = _arrival_linear_prediction(samples, horizon_days)
+    if "arrival_aware_linear" in eligible and arrival_prediction is not None:
+        predictions["arrival_aware_linear"] = arrival_prediction[0]
+    trend_prediction = _damped_trend_prediction(samples, horizon_days)
+    if "damped_trend" in eligible and trend_prediction is not None:
+        predictions["damped_trend"] = trend_prediction
+    weights = {name: 1 / max(1e-6, eligible[name]) for name in predictions}
+    forecast_value = max(0.0, sum(predictions[name] * weights[name] for name in predictions) / sum(weights.values()))
     degrees_of_freedom = max(1, len(samples) - 3)
     error_margin = max(25.0, (residual_sum / degrees_of_freedom) ** 0.5 * 1.65)
-    confidence = "moderate" if len(samples) >= 18 and r_squared >= 0.45 else "low"
+    best_mae = min(eligible.values())
+    confidence = "moderate" if len(samples) >= 18 and r_squared >= 0.45 and best_mae <= baseline_mae * 0.8 else "low"
     return {
         "available": True,
-        "method": "arrival_aware_linear_regression",
+        "method": "backtested_arrival_trend_ensemble",
         "horizon_days": horizon_days,
         "as_of": samples[-1][0],
         "price_inr_per_quintal": _round_cash(forecast_value),
@@ -262,7 +342,11 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
         "observations": len(samples),
         "arrival_observations": len(samples),
         "fit_r_squared": round(r_squared, 2),
-        "disclaimer": "Experimental seven-day planning signal from imported official price and arrival reports; it is not a buyer offer or a sell/hold recommendation.",
+        "validation_points": len(errors["naive_last_price"]),
+        "baseline_mae_inr_per_quintal": _round_cash(baseline_mae),
+        "validated_mae_inr_per_quintal": _round_cash(best_mae),
+        "models": sorted(predictions),
+        "disclaimer": "Experimental seven-day planning signal from imported official price and arrival reports. It is backtested against the last-price baseline, not a buyer offer or sell/hold recommendation.",
     }
 
 

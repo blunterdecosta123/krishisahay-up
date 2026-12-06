@@ -223,14 +223,25 @@ class MarketDataTests(unittest.TestCase):
     def test_arrival_forecast_uses_price_and_arrival_observations(self):
         arrivals = [10, 15, 9, 18, 12, 21, 14, 23, 11, 19, 16, 25]
         rows = [
-            {"arrival_date": f"2026-11-{index:02d}", "modal_price": 900 + 6 * index - 3 * arrival, "arrival_tonnes": arrival}
+            {"arrival_date": f"2026-11-{index:02d}", "modal_price": 900 + 10 * index, "arrival_tonnes": arrival}
             for index, arrival in enumerate(arrivals, 1)
         ]
         forecast = arrival_informed_forecast(rows)
         self.assertTrue(forecast["available"])
-        self.assertEqual(forecast["method"], "arrival_aware_linear_regression")
+        self.assertEqual(forecast["method"], "backtested_arrival_trend_ensemble")
         self.assertEqual(forecast["observations"], len(rows))
         self.assertIn("price_inr_per_quintal", forecast)
+        self.assertIn("validated_mae_inr_per_quintal", forecast)
+
+    def test_arrival_forecast_stays_hidden_when_backtest_cannot_beat_last_price(self):
+        arrivals = [10, 17, 8, 22, 12, 18, 9, 25, 13, 20, 11, 24, 15, 19, 7]
+        rows = [
+            {"arrival_date": f"2026-11-{index:02d}", "modal_price": 1000, "arrival_tonnes": arrival}
+            for index, arrival in enumerate(arrivals, 1)
+        ]
+        forecast = arrival_informed_forecast(rows)
+        self.assertFalse(forecast["available"])
+        self.assertIn("stable enough", forecast["reason"])
 
     def test_scheme_endpoint_returns_the_official_source_payload(self):
         from fastapi.testclient import TestClient

@@ -92,6 +92,8 @@ _spatial_lock = threading.Lock()
 _spatial_initialized = False
 _spatial_error: str | None = None
 _spatial_retry_after = 0.0
+_postgis_district_centers: dict[str, tuple[float, float]] = {}
+_postgis_mandi_pins: dict[str, tuple[float, float]] = {}
 
 
 def _postgis_dsn() -> str:
@@ -110,6 +112,7 @@ def _initialize_postgis() -> bool:
     keeps an infrastructure outage from changing an advisory into a failure.
     """
     global _spatial_initialized, _spatial_error, _spatial_retry_after
+    global _postgis_district_centers, _postgis_mandi_pins
     dsn = _postgis_dsn()
     if not dsn:
         return False
@@ -169,6 +172,20 @@ def _initialize_postgis() -> bool:
                             """,
                             (alias, alias.title(), longitude, latitude, "Bhuvan / NRSC approximate mandi pin"),
                         )
+                    # Read the small reference layers once.  Advisory requests
+                    # can consider hundreds of reports; opening a Postgres
+                    # connection for every row would block a single-worker
+                    # service long enough for platform health checks to fail.
+                    cursor.execute("SELECT district_name, ST_X(geom), ST_Y(geom) FROM up_district_centers")
+                    _postgis_district_centers = {
+                        str(name).casefold(): (float(longitude), float(latitude))
+                        for name, longitude, latitude in cursor.fetchall()
+                    }
+                    cursor.execute("SELECT mandi_key, ST_X(geom), ST_Y(geom) FROM up_mandi_locations")
+                    _postgis_mandi_pins = {
+                        str(name).casefold(): (float(longitude), float(latitude))
+                        for name, longitude, latitude in cursor.fetchall()
+                    }
             _spatial_initialized = True
             _spatial_error = None
             return True
@@ -178,35 +195,25 @@ def _initialize_postgis() -> bool:
             return False
 
 
-def spatial_status() -> dict[str, object]:
+def spatial_status(*, initialize: bool = True) -> dict[str, object]:
     """Safe deployment status for the optional PostGIS spatial layer."""
     configured = bool(_postgis_dsn())
-    available = _initialize_postgis() if configured else False
+    available = _initialize_postgis() if configured and initialize else _spatial_initialized
     return {
         "configured": configured,
         "available": available,
-        "storage": "postgis" if available else "curated_fallback",
+        "storage": "postgis" if available else ("postgis_pending" if configured else "curated_fallback"),
         "fallback": "Reviewed mandi pins and UP district-centroid proxies",
-        "detail": None if available else (_spatial_error or "POSTGIS_DATABASE_URL is not configured"),
+        "detail": None if available else (_spatial_error or ("PostGIS initialization is deferred until a spatial request" if configured else "POSTGIS_DATABASE_URL is not configured")),
     }
 
 
 def district_coordinates(district: str) -> tuple[float, float] | None:
     """Prefer an operator-maintained PostGIS point, then the reviewed fallback."""
     if _initialize_postgis():
-        try:
-            with psycopg.connect(_postgis_dsn(), connect_timeout=4) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT ST_X(geom), ST_Y(geom) FROM up_district_centers WHERE lower(district_name)=lower(%s) LIMIT 1",
-                        (district,),
-                    )
-                    row = cursor.fetchone()
-                    if row:
-                        return (float(row[0]), float(row[1]))
-        except Exception as exc:
-            global _spatial_error
-            _spatial_error = f"Spatial database unavailable ({type(exc).__name__})"
+        point = _postgis_district_centers.get(district.casefold())
+        if point:
+            return point
     return DISTRICT_CENTERS.get(district)
 
 
@@ -214,23 +221,9 @@ def mandi_coordinates(market_name: str) -> tuple[float, float] | None:
     """Match official market text to a PostGIS point or a reviewed Bhuvan pin."""
     name = _normalise_mandi_name(market_name)
     if _initialize_postgis():
-        try:
-            with psycopg.connect(_postgis_dsn(), connect_timeout=4) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        SELECT ST_X(geom), ST_Y(geom) FROM up_mandi_locations
-                        WHERE %s LIKE '%%' || mandi_key || '%%'
-                        ORDER BY length(mandi_key) DESC LIMIT 1
-                        """,
-                        (name,),
-                    )
-                    row = cursor.fetchone()
-                    if row:
-                        return (float(row[0]), float(row[1]))
-        except Exception as exc:
-            global _spatial_error
-            _spatial_error = f"Spatial database unavailable ({type(exc).__name__})"
+        for alias in sorted(_postgis_mandi_pins, key=len, reverse=True):
+            if alias in name:
+                return _postgis_mandi_pins[alias]
     # Prefer longer names first so e.g. Chhibramau is not reduced to Kannauj.
     for alias in sorted(MANDI_PINS, key=len, reverse=True):
         if alias in name:

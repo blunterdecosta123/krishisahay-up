@@ -181,6 +181,22 @@ def _channel_reply(transcript: str, *, channel: str, conversation_id: str | None
             pass
     return reply
 
+
+def _ivr_recording_reply(recording_url: str) -> str:
+    """Run blocking recording I/O and advisory work away from the ASGI loop."""
+    transcript = transcribe_audio(_download_twilio_recording(recording_url), filename="twilio-recording.wav")
+    return _channel_reply(transcript, channel="ivr")
+
+
+def _whatsapp_reply(message: dict[str, str]) -> str:
+    """Run blocking media/advisory work away from the ASGI loop."""
+    if message["type"] == "audio":
+        audio, mime_type = download_media(message["content"])
+        transcript = transcribe_audio(audio, filename="whatsapp-voice-note", content_type=mime_type)
+    else:
+        transcript = message["content"]
+    return _channel_reply(transcript, channel="whatsapp", conversation_id=message["from"])
+
 MAX_SESSIONS = int(os.getenv("MAX_VOICE_SESSIONS", "8"))
 MAX_SESSION_SECONDS = int(os.getenv("MAX_VOICE_SESSION_SECONDS", "60"))
 MAX_AUDIO_BYTES = 12_000
@@ -194,7 +210,9 @@ async def health():
     return {
         "status": "ok", "provider": "sarvam", "configured": bool(os.getenv("SARVAM_API_KEY")),
         "market_data": "Agmarknet 2.0",
-        "spatial": spatial_status(),
+        # Health probes must stay constant-time.  PostGIS is initialized on
+        # demand in a worker thread, never by this platform health endpoint.
+        "spatial": spatial_status(initialize=False),
         "session_store": session_store_status(),
         "anonymized_signals": analytics_store_status(),
     }
@@ -278,10 +296,9 @@ async def twilio_voice_recording(request: Request):
     if not recording_url:
         return Response(content=twiml_say("आवाज रिकॉर्ड नहीं हुई। कृपया दोबारा कॉल करें।"), media_type="application/xml")
     try:
-        transcript = transcribe_audio(_download_twilio_recording(recording_url), filename="twilio-recording.wav")
         # Keep IVR and WhatsApp on the same live Agmarknet option catalogue.
         # This also avoids a second, stale parser path for phone calls.
-        message = _channel_reply(transcript, channel="ivr")
+        message = await asyncio.to_thread(_ivr_recording_reply, recording_url)
     except (SpeechProviderUnavailable, ValueError) as exc:
         print(f"IVR processing error: {type(exc).__name__}")
         message = "अभी आपकी आवाज़ की जानकारी नहीं मिल सकी। कृपया कुछ देर बाद कॉल करें या व्हाट्सऐप पर लिखकर भेजें।"
@@ -333,12 +350,8 @@ async def whatsapp_incoming(request: Request):
             print("WhatsApp webhook: duplicate inbound message ignored")
             continue
         try:
-            if message["type"] == "audio":
-                audio, mime_type = download_media(message["content"])
-                transcript = transcribe_audio(audio, filename="whatsapp-voice-note", content_type=mime_type)
-            else:
-                transcript = message["content"]
-            send_text(message["from"], _channel_reply(transcript, channel="whatsapp", conversation_id=message["from"]))
+            reply = await asyncio.to_thread(_whatsapp_reply, message)
+            await asyncio.to_thread(send_text, message["from"], reply)
             print("WhatsApp webhook: reply accepted by Meta")
         except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
             # The reply was not delivered, so allow Meta's retry to claim this ID again.
@@ -370,7 +383,7 @@ async def channels_status():
 async def advisory_query(request: AdvisoryRequest):
     slots = request.model_dump(exclude_none=True)
     _record_signal("web", slots, complete=True)
-    return build_advisory(request)
+    return await asyncio.to_thread(build_advisory, request)
 
 
 @app.get("/api/v1/analytics/signals")
@@ -392,7 +405,7 @@ async def mandi_compare(crop: str, qty: int, district: str, radius_km: int = 60)
         request = AdvisoryRequest(crop=crop, qty_quintals=qty, district=district, radius_km=radius_km)
     except Exception as exc:
         raise HTTPException(status_code=422, detail="Invalid crop, quantity, or Uttar Pradesh district") from exc
-    result = build_advisory(request)
+    result = await asyncio.to_thread(build_advisory, request)
     rows = [row for row in result["official_price_comparisons"] if row.get("road_distance_km") is not None and row["road_distance_km"] <= radius_km]
     return {"crop": crop, "district": district, "radius_km": radius_km, "mandis": rows, "data_mode": result["data_mode"]}
 
@@ -411,7 +424,7 @@ async def market_options_endpoint():
 @app.get("/api/v1/spatial/status")
 async def spatial_layer_status():
     """Configuration-safe status of PostGIS location lookups and fallback points."""
-    return spatial_status()
+    return await asyncio.to_thread(spatial_status)
 
 
 @app.get("/api/v1/govt/schemes")

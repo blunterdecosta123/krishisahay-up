@@ -20,7 +20,7 @@ from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory
-from locations import spatial_status
+from locations import spatial_status, start_spatial_warmup
 from market_data import latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from schemes import official_schemes
 from session_store import (
@@ -59,6 +59,12 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["content-type", "x-sync-token"],
 )
+
+
+@app.on_event("startup")
+async def warm_spatial_reference_layer() -> None:
+    """Do not make initial voice or WhatsApp replies wait for PostGIS setup."""
+    start_spatial_warmup()
 
 
 class SessionSlots(BaseModel):

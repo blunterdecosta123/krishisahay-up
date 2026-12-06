@@ -94,6 +94,7 @@ _spatial_error: str | None = None
 _spatial_retry_after = 0.0
 _postgis_district_centers: dict[str, tuple[float, float]] = {}
 _postgis_mandi_pins: dict[str, tuple[float, float]] = {}
+_spatial_warmup_started = False
 
 
 def _postgis_dsn() -> str:
@@ -195,6 +196,18 @@ def _initialize_postgis() -> bool:
             return False
 
 
+def start_spatial_warmup() -> None:
+    """Initialize PostGIS in the background without delaying farmer channels."""
+    global _spatial_warmup_started
+    if not _postgis_dsn() or _spatial_initialized or _spatial_warmup_started:
+        return
+    with _spatial_lock:
+        if _spatial_initialized or _spatial_warmup_started:
+            return
+        _spatial_warmup_started = True
+    threading.Thread(target=_initialize_postgis, name="postgis-warmup", daemon=True).start()
+
+
 def spatial_status(*, initialize: bool = True) -> dict[str, object]:
     """Safe deployment status for the optional PostGIS spatial layer."""
     configured = bool(_postgis_dsn())
@@ -210,7 +223,8 @@ def spatial_status(*, initialize: bool = True) -> dict[str, object]:
 
 def district_coordinates(district: str) -> tuple[float, float] | None:
     """Prefer an operator-maintained PostGIS point, then the reviewed fallback."""
-    if _initialize_postgis():
+    start_spatial_warmup()
+    if _spatial_initialized:
         point = _postgis_district_centers.get(district.casefold())
         if point:
             return point
@@ -220,7 +234,8 @@ def district_coordinates(district: str) -> tuple[float, float] | None:
 def mandi_coordinates(market_name: str) -> tuple[float, float] | None:
     """Match official market text to a PostGIS point or a reviewed Bhuvan pin."""
     name = _normalise_mandi_name(market_name)
-    if _initialize_postgis():
+    start_spatial_warmup()
+    if _spatial_initialized:
         for alias in sorted(_postgis_mandi_pins, key=len, reverse=True):
             if alias in name:
                 return _postgis_mandi_pins[alias]

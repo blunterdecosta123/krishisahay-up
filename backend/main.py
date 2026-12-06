@@ -315,7 +315,13 @@ async def whatsapp_incoming(request: Request):
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail="Invalid WhatsApp webhook body") from exc
-    for message in incoming_messages(payload):
+    messages = incoming_messages(payload)
+    if not messages:
+        # Meta also POSTs delivery/read status callbacks to this URL.  Do not
+        # mistake those for farmer queries, and never log message content or
+        # phone numbers while diagnosing delivery.
+        print("WhatsApp webhook: no supported inbound text or audio message")
+    for message in messages:
         try:
             lease = claim_whatsapp_message(message["id"])
         except (SessionStoreUnavailable, ValueError) as exc:
@@ -324,6 +330,7 @@ async def whatsapp_incoming(request: Request):
             raise HTTPException(status_code=503, detail="WhatsApp message processing unavailable") from exc
         if lease is None:
             # A previous successful delivery (or current worker) owns this ID.
+            print("WhatsApp webhook: duplicate inbound message ignored")
             continue
         try:
             if message["type"] == "audio":
@@ -332,6 +339,7 @@ async def whatsapp_incoming(request: Request):
             else:
                 transcript = message["content"]
             send_text(message["from"], _channel_reply(transcript, channel="whatsapp", conversation_id=message["from"]))
+            print("WhatsApp webhook: reply accepted by Meta")
         except (WhatsAppUnavailable, SpeechProviderUnavailable, ValueError) as exc:
             # The reply was not delivered, so allow Meta's retry to claim this ID again.
             try:

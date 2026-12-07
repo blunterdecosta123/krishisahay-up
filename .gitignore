@@ -3,3 +3,10 @@
 __pycache__/
 *.py[cod]
 backend/data/
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+__pycache__/
+venv/

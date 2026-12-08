@@ -260,19 +260,33 @@ class MarketDataTests(unittest.TestCase):
     def test_timing_signal_requires_a_validated_three_or_four_day_gain(self):
         from unittest.mock import patch
         rows = [{"arrival_date": "2026-12-06", "modal_price": 1000}]
-        candidate = {
-            "available": True,
-            "confidence": "moderate",
-            "horizon_days": 3,
-            "price_inr_per_quintal": 1040,
+        projections = [{
+            "forecast_for": "2026-12-09",
+            "modal_price_inr_per_quintal": 1040,
             "range_inr_per_quintal": {"low": 1000, "high": 1080},
-            "method": "backtested_arrival_trend_ensemble",
-        }
-        with patch("advisory.arrival_informed_forecast", side_effect=[candidate, {**candidate, "horizon_days": 4, "price_inr_per_quintal": 1030}]):
+            "confidence": "moderate", "method": "backtested_arrival_trend_ensemble",
+        }, {
+            "forecast_for": "2026-12-10", "modal_price_inr_per_quintal": 1030,
+            "range_inr_per_quintal": {"low": 990, "high": 1070},
+            "confidence": "moderate", "method": "backtested_arrival_trend_ensemble",
+        }]
+        with patch("advisory.forecast_price_series", return_value=projections):
             signal = selling_timing_signal(rows, crop="wheat", cold_storage=False)
         self.assertEqual(signal["action"], "consider_wait")
         self.assertEqual(signal["best_after_days"], 3)
         self.assertEqual(signal["forecast_price_inr_per_quintal"], 1040)
+
+    def test_timing_signal_sells_when_no_three_day_projection_is_above_today(self):
+        from unittest.mock import patch
+        rows = [{"arrival_date": "2026-12-06", "modal_price": 1000}]
+        projections = [{
+            "forecast_for": "2026-12-07", "modal_price_inr_per_quintal": 1000,
+            "range_inr_per_quintal": {"low": 980, "high": 1020},
+            "confidence": "low", "method": "recent_official_price_trend",
+        }]
+        with patch("advisory.forecast_price_series", return_value=projections):
+            signal = selling_timing_signal(rows, crop="bajra", cold_storage=False)
+        self.assertEqual(signal["action"], "no_supported_reason_to_wait")
 
     def test_forecast_plot_series_uses_only_validated_daily_predictions(self):
         from unittest.mock import patch

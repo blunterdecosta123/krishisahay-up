@@ -161,8 +161,9 @@ def hindi_sell_hold_line(timing: dict[str, Any]) -> str:
     action = timing.get("action")
     if action == "consider_wait":
         days = timing.get("best_after_days")
+        confidence = "कम-विश्वास वाले " if timing.get("confidence") == "low" else ""
         return (
-            f"रोकने का संकेत: अगले {days} दिन में बेहतर भाव का सत्यापित अनुमान है। "
+            f"रोकने का संकेत: अगले {days} दिन में बेहतर भाव का {confidence}अनुमान है। "
             f"अगर फसल सुरक्षित रख सकते हैं, तो {days} दिन बाद आज का खरीदार भाव फिर जांचकर बेचने पर विचार करें। "
             "यह पक्का भाव नहीं है।"
         )
@@ -172,8 +173,9 @@ def hindi_sell_hold_line(timing: dict[str, Any]) -> str:
             "बिना सुरक्षित भंडारण के केवल इस अनुमान के आधार पर फसल न रोकें; आज का खरीदार भाव और खर्च जांचें।"
         )
     if action == "no_supported_reason_to_wait":
+        confidence = "कम-विश्वास वाले " if timing.get("confidence") == "low" else ""
         return (
-            "आज बेचने का संकेत: सत्यापित अनुमान में अगले 3 से 4 दिन में आज से बेहतर भाव का पर्याप्त संकेत नहीं मिला। "
+            f"आज बेचने का संकेत: {confidence}अनुमान में अगले 3 दिन में आज से बेहतर भाव नहीं दिखता। "
             "इसलिए केवल बेहतर भाव के लिए फसल रोकने की जरूरत नहीं है; मंडी पहुंचने से पहले खरीदार से आज का भाव पक्का करें।"
         )
     return (

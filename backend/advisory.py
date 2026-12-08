@@ -451,12 +451,12 @@ def forecast_price_series(rows: list[dict], *, horizon_days: int = 3) -> list[di
 
 
 def selling_timing_signal(rows: list[dict], *, crop: str, cold_storage: bool) -> dict:
-    """Return a conservative 3-4 day planning signal, never a trade instruction.
+    """Turn the next three official-data projections into a hold/sell signal.
 
-    The underlying forecast is UP-wide and based only on official imports. A
-    waiting window is surfaced only if a three- or four-day candidate passes
-    the model quality gate and predicts a material gain over the latest
-    observed daily price. Perishable crops require the farmer to confirm storage.
+    If the best projected price is above the latest official price, the signal
+    is ``consider_wait``; otherwise it is ``no_supported_reason_to_wait``.
+    The method and confidence travel with the result so channel replies can
+    state when the short-horizon projection is low confidence.
     """
     by_day: dict[str, list[float]] = {}
     for row in rows:
@@ -468,47 +468,43 @@ def selling_timing_signal(rows: list[dict], *, crop: str, cold_storage: bool) ->
         return {"available": False, "action": "unavailable", "reason": "No dated official price history is available."}
     latest_day = max(by_day)
     latest_price = sum(by_day[latest_day]) / len(by_day[latest_day])
-    candidates = [arrival_informed_forecast(rows, horizon_days=days) for days in (3, 4)]
-    eligible = [item for item in candidates if item.get("available") and item.get("confidence") == "moderate"]
-    if not eligible:
-        explanation = next((str(item.get("reason")) for item in candidates if item.get("reason")), "The forecast quality gate did not pass.")
+    projections = forecast_price_series(rows, horizon_days=3)
+    if not projections:
         return {
             "available": False,
             "action": "unavailable",
-            "reason": explanation,
+            "reason": "At least 10 consecutive official reports are required to produce a 3-day projection.",
             "latest_reported_on": latest_day,
             "latest_price_inr_per_quintal": _round_cash(latest_price),
         }
-    best = max(eligible, key=lambda item: float(item["price_inr_per_quintal"]))
-    uplift_pct = ((float(best["price_inr_per_quintal"]) - latest_price) / latest_price * 100) if latest_price else 0.0
+    best = max(projections, key=lambda item: float(item["modal_price_inr_per_quintal"]))
+    try:
+        best_after_days = max(1, (date.fromisoformat(str(best["forecast_for"])) - date.fromisoformat(latest_day)).days)
+    except (KeyError, TypeError, ValueError):
+        best_after_days = 3
+    uplift_pct = ((float(best["modal_price_inr_per_quintal"]) - latest_price) / latest_price * 100) if latest_price else 0.0
     base = {
         "available": True,
         "latest_reported_on": latest_day,
         "latest_price_inr_per_quintal": _round_cash(latest_price),
-        "best_after_days": best["horizon_days"],
-        "forecast_price_inr_per_quintal": best["price_inr_per_quintal"],
+        "best_after_days": best_after_days,
+        "forecast_price_inr_per_quintal": best["modal_price_inr_per_quintal"],
         "forecast_range_inr_per_quintal": best["range_inr_per_quintal"],
         "expected_change_pct": round(uplift_pct, 2),
-        "confidence": best["confidence"],
-        "method": best["method"],
-        "disclaimer": "UP-wide planning signal from dated official reports; it is not a guaranteed mandi price or a sell/hold instruction.",
+        "confidence": best.get("confidence", "low"),
+        "method": best.get("method", "official_price_projection"),
+        "disclaimer": "UP-wide projection from dated official reports; it is not a guaranteed mandi price or buyer offer.",
     }
-    if uplift_pct >= 3:
-        if crop in PERISHABLE and not cold_storage:
-            return {
-                **base,
-                "action": "storage_required",
-                "reason": "A potentially higher 3-4 day price window exists, but storage was not confirmed for this perishable crop.",
-            }
+    if uplift_pct > 0:
         return {
             **base,
             "action": "consider_wait",
-            "reason": "The quality-gated model indicates a potentially higher price window in 3-4 days. Re-check a live buyer offer before acting.",
+            "reason": "The best projected price in the next three days is above the latest official price.",
         }
     return {
         **base,
         "action": "no_supported_reason_to_wait",
-        "reason": "The quality-gated model does not show a material 3-4 day gain over the latest official price.",
+        "reason": "No projected price in the next three days is above the latest official price.",
     }
 
 
@@ -634,7 +630,7 @@ def build_advisory(request: AdvisoryRequest, *, include_schemes: bool = True) ->
     eligible = request.crop in MSP_ELIGIBLE
     return {
         "data_mode": "official_imports_only",
-        "data_warning": "Only imported official observations are shown. Missing costs and market reports are left unavailable rather than estimated from sample values. Forecasts appear only when enough official arrival history supports them.",
+        "data_warning": "Only imported official observations are shown. Missing costs and market reports are left unavailable rather than estimated from sample values. Three-day projections require consecutive official reports and always show their confidence.",
         "slots": {
             "crop": request.crop,
             "crop_label": CROP_LABELS.get(request.crop, request.crop.replace("-", " ").title()),

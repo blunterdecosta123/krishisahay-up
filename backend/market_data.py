@@ -198,6 +198,54 @@ def _store_redis_records(records: list[dict[str, Any]]) -> None:
         _redis_commands(commands[offset:offset + 100])
 
 
+def _store_redis_history_summaries(records: list[dict[str, Any]]) -> int:
+    """Store one official UP-wide daily point per crop for long forecast history."""
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in records:
+        key = (record["crop_key"], record["arrival_date"])
+        bucket = grouped.setdefault(key, {"commodity": record["commodity"], "prices": [], "arrivals": []})
+        bucket["prices"].append(float(record["modal_price"]))
+        if record.get("arrival_tonnes") is not None:
+            bucket["arrivals"].append(float(record["arrival_tonnes"]))
+    commands: list[list[str]] = []
+    for (crop, arrival_date), bucket in grouped.items():
+        point = {
+            "district": "Uttar Pradesh", "market": "UP market aggregate", "commodity": bucket["commodity"],
+            "arrival_date": arrival_date, "modal_price": round(sum(bucket["prices"]) / len(bucket["prices"])),
+            "arrival_tonnes": round(sum(bucket["arrivals"]), 2) if bucket["arrivals"] else None,
+            "source": "Agmarknet 2.0 daily UP aggregate",
+        }
+        commands.extend((
+            ["SET", _redis_key("history-point", crop, arrival_date), json.dumps(point, separators=(",", ":"))],
+            ["ZADD", _redis_key("history", crop), str(_record_score(arrival_date)), arrival_date],
+        ))
+    for offset in range(0, len(commands), 100):
+        _redis_commands(commands[offset:offset + 100])
+    return len(grouped)
+
+
+def _redis_history_summaries(crop_key: str, earliest: int) -> list[dict[str, Any]]:
+    dates = _redis_commands([[
+        "ZRANGEBYSCORE", _redis_key("history", crop_key), str(earliest), "+inf",
+    ]])[0]
+    if not isinstance(dates, list) or not dates:
+        return []
+    values: list[Any] = []
+    for offset in range(0, len(dates), 100):
+        batch = ["MGET", *[_redis_key("history-point", crop_key, str(day)) for day in dates[offset:offset + 100]]]
+        reply = _redis_commands([batch])[0]
+        values.extend(reply if isinstance(reply, list) else [])
+    rows: list[dict[str, Any]] = []
+    for value in values:
+        try:
+            row = json.loads(value) if isinstance(value, str) else None
+        except json.JSONDecodeError:
+            row = None
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
 def _redis_price_rows(crop_key: str, district: str, *, limit: int) -> list[dict[str, Any]]:
     canonical = DISTRICT_CANONICAL.get(district.casefold(), district)
     record_ids = _redis_commands([[
@@ -282,7 +330,7 @@ def _official_source_rows(*, fetcher=None, lookback_days: int | None = None, thr
     raise last_error or RuntimeError("Agmarknet 2.0 returned no Uttar Pradesh records")
 
 
-def _sync_agmarknet_redis(*, fetcher=None, lookback_days: int | None = None, through_date: date | None = None) -> dict[str, Any]:
+def _sync_agmarknet_redis(*, fetcher=None, lookback_days: int | None = None, through_date: date | None = None, summary_only: bool = False) -> dict[str, Any]:
     """Import official Agmarknet 2.0 UP records into shared Upstash storage."""
     started = datetime.now(timezone.utc).isoformat()
     seen = saved = 0
@@ -295,9 +343,10 @@ def _sync_agmarknet_redis(*, fetcher=None, lookback_days: int | None = None, thr
             if record is not None:
                 record.update(source="Agmarknet 2.0", imported_at=datetime.now(timezone.utc).isoformat())
                 records.append(record)
-        _store_redis_records(records)
-        saved = len(records)
-        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "lookback_days": lookback_days or int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), "through_date": through_date.isoformat() if through_date else None, "finished_at": datetime.now(timezone.utc).isoformat()}
+        saved = _store_redis_history_summaries(records) if summary_only else len(records)
+        if not summary_only:
+            _store_redis_records(records)
+        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "summary_only": summary_only, "lookback_days": lookback_days or int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), "through_date": through_date.isoformat() if through_date else None, "finished_at": datetime.now(timezone.utc).isoformat()}
         _redis_commands([["SET", _redis_key("last-sync"), json.dumps({**result, "started_at": started, "message": "Agmarknet 2.0 UP import completed"}, separators=(",", ":"))]])
         return result
     except Exception as exc:
@@ -502,11 +551,13 @@ def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict
             "ZRANGEBYSCORE", _redis_key("crop", crop_key), str(earliest), "+inf",
         ]])[0]
         rows = _redis_rows(record_ids if isinstance(record_ids, list) else [])
-        return [{
+        detailed = [{
             "district": row["district"], "market": row["market"], "commodity": row["commodity"],
             "arrival_date": row["arrival_date"], "modal_price": row["modal_price"],
             "arrival_tonnes": row.get("arrival_tonnes"), "source": row["source"],
         } for row in rows]
+        detailed_dates = {row["arrival_date"] for row in detailed}
+        return detailed + [row for row in _redis_history_summaries(crop_key, earliest) if row["arrival_date"] not in detailed_dates]
     conn = _connect()
     try:
         rows = conn.execute(
@@ -550,9 +601,9 @@ def market_options() -> dict[str, list[dict[str, str]]]:
     }
 
 
-def sync_agmarknet(*, fetcher=None, lookback_days: int | None = None, through_date: date | None = None) -> dict[str, Any]:
+def sync_agmarknet(*, fetcher=None, lookback_days: int | None = None, through_date: date | None = None, summary_only: bool = False) -> dict[str, Any]:
     if _use_redis_store():
-        return _sync_agmarknet_redis(fetcher=fetcher, lookback_days=lookback_days, through_date=through_date)
+        return _sync_agmarknet_redis(fetcher=fetcher, lookback_days=lookback_days, through_date=through_date, summary_only=summary_only)
     started = datetime.now(timezone.utc).isoformat()
     saved = seen = 0
     conn = _connect()

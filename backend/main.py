@@ -525,6 +525,7 @@ async def agmarknet_sync(
     x_sync_token: str | None = Header(default=None),
     history_days: int | None = Query(default=None, ge=1, le=365),
     through_date: date | None = Query(default=None, description="Last official reporting date to import; omit for today."),
+    summary_only: bool = Query(default=False, description="Store daily crop aggregates for long-horizon forecasting."),
 ):
     expected = os.getenv("SYNC_ADMIN_TOKEN", "")
     if not expected:
@@ -532,7 +533,7 @@ async def agmarknet_sync(
     if not x_sync_token or not hmac.compare_digest(x_sync_token, expected):
         raise HTTPException(status_code=401, detail="Invalid sync authorization")
     try:
-        return sync_agmarknet(lookback_days=history_days, through_date=through_date)
+        return sync_agmarknet(lookback_days=history_days, through_date=through_date, summary_only=summary_only)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:240]) from exc
 

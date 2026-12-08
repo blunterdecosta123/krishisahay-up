@@ -1,6 +1,6 @@
 """Deterministic UP-wide advisory rules over imported official observations."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import math
 import os
 from zoneinfo import ZoneInfo
@@ -272,8 +272,13 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
             "arrival_observations": len(samples),
             "method": "backtested_arrival_trend_ensemble",
         }
-    # Use the newest 30 reported days; older seasonal behaviour is not implied.
-    samples = samples[-30:]
+    # Keep a longer recent window once a full historical import is available,
+    # while allowing an operator to narrow it when recent crop conditions change.
+    try:
+        training_days = max(30, min(int(os.getenv("FORECAST_TRAINING_DAYS", "180")), 365))
+    except ValueError:
+        training_days = 180
+    samples = samples[-training_days:]
     fit = _arrival_linear_fit(samples)
     if fit is None:
         return {
@@ -351,6 +356,29 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
         "models": sorted(predictions),
         "disclaimer": "Experimental seven-day planning signal from imported official price and arrival reports. It is backtested against the last-price baseline, not a buyer offer or sell/hold recommendation.",
     }
+
+
+def forecast_price_series(rows: list[dict], *, horizon_days: int = 4) -> list[dict]:
+    """Return a plot-ready forecast only when every displayed day passes validation."""
+    if horizon_days < 1 or horizon_days > 7:
+        raise ValueError("horizon_days must be between 1 and 7")
+    predictions = [arrival_informed_forecast(rows, horizon_days=day) for day in range(1, horizon_days + 1)]
+    if any(not item.get("available") or item.get("confidence") != "moderate" for item in predictions):
+        return []
+    try:
+        start = date.fromisoformat(str(predictions[0]["as_of"]))
+    except (KeyError, TypeError, ValueError):
+        return []
+    return [
+        {
+            "forecast_for": (start + timedelta(days=index)).isoformat(),
+            "modal_price_inr_per_quintal": prediction["price_inr_per_quintal"],
+            "range_inr_per_quintal": prediction["range_inr_per_quintal"],
+            "confidence": prediction["confidence"],
+            "method": prediction["method"],
+        }
+        for index, prediction in enumerate(predictions, start=1)
+    ]
 
 
 def selling_timing_signal(rows: list[dict], *, crop: str, cold_storage: bool) -> dict:

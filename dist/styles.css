@@ -1054,10 +1054,19 @@ body.sidebar-collapsed .topbar-brand {
 
 .chart-line {
   fill: none;
+  stroke: #9a6638;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-forecast-line {
+  fill: none;
   stroke: var(--forest);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
+  stroke-dasharray: 6 4;
 }
 
 .arrival-line {
@@ -1069,7 +1078,7 @@ body.sidebar-collapsed .topbar-brand {
 
 .chart-dot {
   fill: var(--white);
-  stroke: var(--forest);
+  stroke: #9a6638;
   stroke-width: 2.5;
   cursor: pointer;
   transition: r 0.15s ease, fill 0.15s ease;
@@ -1080,6 +1089,11 @@ body.sidebar-collapsed .topbar-brand {
   r: 6.5;
   fill: var(--gold);
   stroke: var(--soil);
+}
+
+.chart-dot.forecast-dot {
+  stroke: var(--forest);
+  fill: #e3f0dd;
 }
 
 .chart-tooltip {

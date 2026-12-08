@@ -109,43 +109,35 @@ async function renderTrend(crop,toast=false){
   const dotsGroup=document.querySelector('.chart-dots');if(dotsGroup)dotsGroup.replaceChildren();
   const yAxis=document.querySelector('.chart-y');if(yAxis)yAxis.replaceChildren();
   const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
-  try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend,data.arrival_forecast);drawPriceHistory(data.series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
+  try{const response=await fetch(`${apiBase}/api/v1/market/history?commodity=${encodeURIComponent(crop)}`);if(!response.ok)throw new Error('history unavailable');const data=await response.json();applyTrend(data.trend,data.arrival_forecast,data.forecast_series||[]);drawPriceHistory(data.series||[],data.forecast_series||[]);if(toast)showToast(data.series?.length?`${data.series.length} dated official observations loaded.`:'No imported history for this crop.');}
   catch(error){document.querySelector('.trend-status').textContent='Official history unavailable';if(toast)showToast('Could not load imported price history.');}
 }
-function applyTrend(trend,forecast=null){
+function applyTrend(trend,forecast=null,forecastSeries=[]){
   document.querySelector('.trend-status').textContent=trend.label;
   document.querySelector('.trend-change').textContent=trend.delta_pct==null?'N/A':`${trend.delta_pct>0?'+':''}${trend.delta_pct}%`;
-  document.querySelector('.trend-sub').textContent=forecast?.available?`Arrival-informed 7-day signal: ${inr(forecast.price_inr_per_quintal)}/q (${forecast.confidence} confidence; not a sell/hold call).`:'Imported price movement only · arrival forecast appears after enough official reports.';
+  document.querySelector('.trend-sub').textContent=forecastSeries.length?`Brown: imported official history. Green dashed: validated ${forecastSeries.length}-day planning forecast (${forecastSeries[0].confidence} confidence; not a sell/hold call).`:forecast?.available?`Arrival-informed signal passed the model gate, but the short forecast plot is unavailable.`:'Imported price movement only · forecast appears only after enough official reports pass validation.';
 }
-function drawPriceHistory(series){
-  const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill'),chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty'),dotsGroup=document.querySelector('.chart-dots'),yAxis=document.querySelector('.chart-y'),tooltip=document.getElementById('chartTooltip');
-  if(dotsGroup)dotsGroup.replaceChildren();if(yAxis)yAxis.replaceChildren();if(tooltip)tooltip.hidden=true;
+function drawPriceHistory(series,forecastSeries=[]){
+  const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill'),forecastLine=document.querySelector('.chart-forecast-line'),chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty'),dotsGroup=document.querySelector('.chart-dots'),yAxis=document.querySelector('.chart-y'),tooltip=document.getElementById('chartTooltip');
+  if(dotsGroup)dotsGroup.replaceChildren();if(yAxis)yAxis.replaceChildren();if(tooltip)tooltip.hidden=true;line.setAttribute('d','');fill.setAttribute('d','');forecastLine.setAttribute('d','');
   const requiredDates=10;if(series.length<requiredDates){const needed=requiredDates-series.length;document.querySelector('.trend-status').textContent=series.length?'Not enough history':'No verified history';document.querySelector('.chart-legend span').textContent=series.length?`${series.length} dated official reports · ${needed} more reporting date${needed===1?'':'s'} needed for a market-direction chart.`:'No imported Agmarknet report for this commodity in Uttar Pradesh.';chartArea.classList.add('chart-unavailable');emptyState.textContent=series.length?`Market direction will appear after ${needed} more dated official report${needed===1?'':'s'}.`:'No official history is available for this crop yet.';emptyState.hidden=false;return;}
-  const prices=series.map(item=>Number(item.modal_price_inr_per_quintal)),low=Math.min(...prices),high=Math.max(...prices),span=Math.max(1,high-low),mid=Math.round((high+low)/2);
+  const forecasts=forecastSeries.filter(item=>Number.isFinite(Number(item.modal_price_inr_per_quintal))&&item.forecast_for);
+  const prices=[...series.map(item=>Number(item.modal_price_inr_per_quintal)),...forecasts.map(item=>Number(item.modal_price_inr_per_quintal))],low=Math.min(...prices),high=Math.max(...prices),span=Math.max(1,high-low),mid=Math.round((high+low)/2),historyWidth=forecasts.length?420:600;
   if(yAxis){[high,mid,low].forEach(val=>{const spanEl=document.createElement('span');spanEl.textContent=inr(val);yAxis.appendChild(spanEl);});}
-  const coords=prices.map((value,index)=>({x:Math.round(index*600/(prices.length-1)),y:Math.round(145-(value-low)/span*120),item:series[index],price:value}));
-  const points=coords.map(c=>`${c.x},${c.y}`);
-  const path=`M ${points.join(' L ')}`;line.setAttribute('d',path);fill.setAttribute('d',`${path} L 600,165 L 0,165 Z`);
+  const historic=series.map((item,index)=>({x:Math.round(index*historyWidth/(series.length-1)),y:Math.round(145-(Number(item.modal_price_inr_per_quintal)-low)/span*120),item,price:Number(item.modal_price_inr_per_quintal),forecast:false}));
+  const projected=forecasts.map((item,index)=>({x:Math.round(historyWidth+(index+1)*(600-historyWidth)/forecasts.length),y:Math.round(145-(Number(item.modal_price_inr_per_quintal)-low)/span*120),item,price:Number(item.modal_price_inr_per_quintal),forecast:true}));
+  const historicPath=`M ${historic.map(c=>`${c.x},${c.y}`).join(' L ')}`;line.setAttribute('d',historicPath);fill.setAttribute('d',`${historicPath} L ${historyWidth},165 L 0,165 Z`);
+  if(projected.length){forecastLine.setAttribute('d',`M ${historic.at(-1).x},${historic.at(-1).y} L ${projected.map(c=>`${c.x},${c.y}`).join(' L ')}`);}
   if(dotsGroup){
-    coords.forEach(c=>{
+    [...historic,...projected].forEach(c=>{
       const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');
-      circle.setAttribute('cx',String(c.x));circle.setAttribute('cy',String(c.y));circle.setAttribute('r','4');
-      circle.setAttribute('class','chart-dot');circle.setAttribute('tabindex','0');
-      const showTip=()=>{
-        if(!tooltip)return;
-        const arrivalText=c.item.arrival_tonnes!=null?` · ${Number(c.item.arrival_tonnes).toLocaleString('en-IN')} t`:'';
-        tooltip.textContent=`${formatReportedAt(c.item.reported_on+'T12:00:00+05:30')}: ${inr(c.price)}/q${arrivalText}`;
-        tooltip.style.left=`${Math.max(12,Math.min(88,(c.x/600)*100))}%`;
-        tooltip.style.top=`${Math.max(8,(c.y/170)*100)}%`;
-        tooltip.hidden=false;
-      };
-      const hideTip=()=>{if(tooltip)tooltip.hidden=true;};
-      circle.addEventListener('mouseenter',showTip);circle.addEventListener('focus',showTip);
-      circle.addEventListener('mouseleave',hideTip);circle.addEventListener('blur',hideTip);
-      dotsGroup.appendChild(circle);
+      circle.setAttribute('cx',String(c.x));circle.setAttribute('cy',String(c.y));circle.setAttribute('r',c.forecast?'4.5':'4');
+      circle.setAttribute('class',`chart-dot${c.forecast?' forecast-dot':''}`);circle.setAttribute('tabindex','0');
+      const showTip=()=>{if(!tooltip)return;const day=c.forecast?c.item.forecast_for:c.item.reported_on;const range=c.forecast?` · range ${inr(c.item.range_inr_per_quintal.low)}–${inr(c.item.range_inr_per_quintal.high)}/q`:'';tooltip.textContent=`${c.forecast?'Forecast':'Official report'} · ${formatReportedAt(day+'T12:00:00+05:30')}: ${inr(c.price)}/q${range}`;tooltip.style.left=`${Math.max(12,Math.min(88,(c.x/600)*100))}%`;tooltip.style.top=`${Math.max(8,(c.y/170)*100)}%`;tooltip.hidden=false;};
+      const hideTip=()=>{if(tooltip)tooltip.hidden=true;};circle.addEventListener('mouseenter',showTip);circle.addEventListener('focus',showTip);circle.addEventListener('mouseleave',hideTip);circle.addEventListener('blur',hideTip);dotsGroup.appendChild(circle);
     });
   }
-  document.querySelector('.chart-legend span').textContent=`${series.length} dated official reports · ${series[0].reported_on} to ${series.at(-1).reported_on}`;
+  document.querySelector('.chart-legend span').textContent=forecasts.length?`${series.length} dated official reports (brown) · ${forecasts.length}-day validated forecast (green dashed)`:`${series.length} dated official reports · ${series[0].reported_on} to ${series.at(-1).reported_on}`;
 }
 function activateView(name){
   const titles={overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'};

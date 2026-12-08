@@ -264,7 +264,7 @@ def _official_source_rows(*, fetcher=None, lookback_days: int | None = None) -> 
     # into an expensive historical scan.
     configured_days = int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2"))
     requested_days = configured_days if lookback_days is None else lookback_days
-    lookback_days = max(1, min(int(requested_days), 90))
+    lookback_days = max(1, min(int(requested_days), 365))
     for offset in range(lookback_days):
         report_date = (datetime.now(IST).date() - timedelta(days=offset)).isoformat()
         try:

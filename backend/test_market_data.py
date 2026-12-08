@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import market_data
 import session_store
-from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory, selling_timing_signal
+from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory, forecast_price_series, selling_timing_signal
 from channel_helpers import concise_hindi_reply
 
 
@@ -260,6 +260,20 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(signal["action"], "consider_wait")
         self.assertEqual(signal["best_after_days"], 3)
         self.assertEqual(signal["forecast_price_inr_per_quintal"], 1040)
+
+    def test_forecast_plot_series_uses_only_validated_daily_predictions(self):
+        from unittest.mock import patch
+        rows = [{"arrival_date": "2026-12-06", "modal_price": 1000}]
+        def candidate(horizon_days):
+            return {
+                "available": True, "confidence": "moderate", "horizon_days": horizon_days,
+                "as_of": "2026-12-06", "price_inr_per_quintal": 1000 + 10 * horizon_days,
+                "range_inr_per_quintal": {"low": 980, "high": 1080}, "method": "backtested_arrival_trend_ensemble",
+            }
+        with patch("advisory.arrival_informed_forecast", side_effect=lambda _rows, horizon_days: candidate(horizon_days)):
+            series = forecast_price_series(rows, horizon_days=4)
+        self.assertEqual([item["forecast_for"] for item in series], ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"])
+        self.assertEqual(series[-1]["modal_price_inr_per_quintal"], 1040)
 
     def test_channel_reply_speaks_the_validated_wait_window_after_the_mandi_quote(self):
         advisory = {

@@ -19,7 +19,7 @@ from fastapi import FastAPI, Query, Request, Response, WebSocket, WebSocketDisco
 from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
-from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory
+from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory, forecast_price_series
 from locations import nearest_district, spatial_status, start_spatial_warmup
 from market_data import forecast_history_days, latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from schemes import official_schemes
@@ -479,9 +479,10 @@ async def market_history(commodity: str):
         daily.setdefault(row["arrival_date"], []).append(float(row["modal_price"]))
     series = [{"reported_on": day, "modal_price_inr_per_quintal": round(sum(prices) / len(prices), 2)} for day, prices in sorted(daily.items())]
     forecast = arrival_informed_forecast(rows)
+    forecast_series = forecast_price_series(rows, horizon_days=4)
     trend = _observed_price_trend(rows)
     trend["forecast_available"] = bool(forecast.get("available"))
-    return {"crop": commodity, "series": series, "trend": trend, "arrival_forecast": forecast, "history_window_days": history_days, "source_rows": len(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}
+    return {"crop": commodity, "series": series, "forecast_series": forecast_series, "trend": trend, "arrival_forecast": forecast, "history_window_days": history_days, "source_rows": len(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}
 
 
 @app.get("/api/v1/govt/distress")
@@ -521,7 +522,7 @@ async def govt_distress(district: str | None = None, commodity: str | None = Non
 @app.post("/api/v1/sync/agmarknet")
 async def agmarknet_sync(
     x_sync_token: str | None = Header(default=None),
-    history_days: int | None = Query(default=None, ge=1, le=90),
+    history_days: int | None = Query(default=None, ge=1, le=365),
 ):
     expected = os.getenv("SYNC_ADMIN_TOKEN", "")
     if not expected:

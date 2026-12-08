@@ -3,38 +3,113 @@
   <h1>KrishiSahay UP</h1>
   <p><strong>Voice-first mandi intelligence for Uttar Pradesh farmers</strong></p>
   <p>Official market observations · MSP guardrails · Hindi voice advisory</p>
+  <p>
+    <img src="https://img.shields.io/badge/Frontend-HTML%20%7C%20CSS%20%7C%20JavaScript-1B6633" alt="Frontend: HTML, CSS, and JavaScript" />
+    <img src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/Market%20data-Agmarknet%202.0-D99A16" alt="Agmarknet 2.0 market data" />
+  </p>
 </div>
+
+<p align="center">
+  <img src="dist/up-field.png" alt="KrishiSahay UP farmers and local market hero artwork" width="100%" />
+</p>
 
 KrishiSahay UP helps farmers compare imported mandi prices, review official minimum support price (MSP) references, and explore market options by district. Prices, alerts, charts, and freshness details come from imported official reports or are shown as unavailable; the app does not fill data gaps with estimates presented as facts.
 
-## Contents
+## 🌟 Key highlights
 
-- [Run locally](#run-locally)
-- [Connected features](#connected-features)
-- [Data limits](#data-limits)
-- [Transport rate card](#transport-rate-card)
-- [Optional PostGIS and scheme configuration](#optional-postgis-and-scheme-configuration)
-- [Market data API](#market-data-api)
-- [Voice and external channels](#voice-and-external-channels)
+- **Official market signals:** Mandi comparisons and MSP distress alerts use imported Uttar Pradesh observations and dated government references.
+- **Voice-first Hindi advisory:** Farmers can speak or type a query, review the transcript, and listen to a short Hindi response.
+- **District-aware mandi routes:** Compare eligible mandi reports and road distances from a selected district or an optional device location.
+- **Source freshness:** Reporting dates and stale-data status are shown with the market information.
+- **Official scheme links:** Read-only listings point to the UP Agriculture Department feed without deciding eligibility or benefits.
+- **Clear data limits:** Missing reports, unverified charges, and unavailable estimates remain marked as unavailable.
 
-## Run locally
+## 🏗️ Architecture
 
-Serve `dist/` as a static site:
+```mermaid
+flowchart LR
+    farmer[Farmer] --> browser[Static web app<br/>dist/]
+    browser -->|REST API| api[FastAPI service<br/>backend/main.py]
+    browser -->|Voice WebSocket| api
 
-```sh
-python3 -m http.server 4173 --directory dist
+    sync[Protected Agmarknet sync] --> api
+    api <-->|Import and verified records| agmarknet[Agmarknet 2.0]
+    api <-->|Market archive| store[(Upstash Redis<br/>or local SQLite)]
+    api <-->|Short-lived session state| sessions[(Upstash Redis)]
+
+    api -->|Optional spatial lookup| postgis[(PostGIS)]
+    api -->|Fallback reviewed points| locations[UP district anchors<br/>and mandi pins]
+    api <-->|Road distance| osrm[OSRM / OpenStreetMap]
+    api <-->|Transcription and Hindi audio| sarvam[Sarvam]
+    api <-->|Read-only scheme listings| agr[UP AgriDarshan]
+    api -->|Prices, routes, and advisory| browser
 ```
 
-Install the backend dependencies and start the API from `backend/`:
+The browser serves the farmer interface and sends requests to FastAPI. The API validates imported Uttar Pradesh market observations before storing and serving them. Voice, route, and scheme features call their respective external providers through the backend; provider credentials stay server-side.
+
+## 📁 Project structure
+
+```text
+.
+├── backend/
+│   ├── main.py              FastAPI routes and application setup
+│   ├── advisory.py          Deterministic advisory and MSP comparisons
+│   ├── market_data.py       Agmarknet import, validation, and storage
+│   ├── locations.py         Reviewed UP points and road-distance lookups
+│   ├── schemes.py           Read-only UP scheme feed
+│   ├── session_store.py     Privacy-limited Redis session storage
+│   └── test_market_data.py  Market data checks
+└── dist/
+    ├── index.html           Farmer-facing interface
+    ├── app.js               Browser behavior and API requests
+    ├── styles.css           Main responsive design system
+    ├── logo.png             KrishiSahay UP logo
+    ├── up-field.png         Hero artwork
+    └── icons/               UI icon assets
+```
+
+## 🧰 Technology stack
+
+| Area | Technologies and services |
+| :--- | :--- |
+| Frontend | Static HTML, CSS, and JavaScript in `dist/` |
+| API | Python, FastAPI, and Uvicorn |
+| Market records | Agmarknet 2.0, Upstash Redis, or local SQLite for development |
+| Spatial lookups | Reviewed Bhuvan / NRSC points, optional PostGIS, and OSRM / OpenStreetMap routing |
+| Voice | Sarvam Saaras transcription and Bulbul speech synthesis |
+| Scheme listings | UP Agriculture Department AgriDarshan feed |
+
+## 🚀 Quick start
+
+Run the frontend and backend in separate terminals from the repository root.
+
+In terminal 1, serve the static frontend:
 
 ```sh
+python -m http.server 4173 --directory dist
+```
+
+In terminal 2, install the backend dependencies and start the API:
+
+```sh
+cd backend
 pip install -r requirements.txt
 uvicorn main:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-The backend reads secrets from `backend/.env`; use `.env.example` as a template. Never put provider keys in `dist/` or commit `.env`.
+Create `backend/.env` from `backend/.env.example` and add only the integrations you plan to use. The frontend uses the local API at `http://127.0.0.1:8000` for localhost. Never put provider keys in `dist/` or commit `.env`.
 
-## Connected features
+## 🧭 Data flow and trust boundaries
+
+1. The protected sync endpoint requests Agmarknet 2.0 records and accepts only validated Uttar Pradesh observations.
+2. Validated market records go to Upstash Redis when configured, with SQLite available for local development.
+3. The browser loads crop and district options and requests advisories, distress signals, history, and mandi comparisons from FastAPI.
+4. Location lookups use reviewed district and mandi points. Optional PostGIS can provide spatial matches; OSRM supplies road routes when available.
+5. Voice transcription and speech synthesis use Sarvam through the backend. Scheme listings come from the public UP Agriculture Department feed.
+6. The interface displays source dates and unavailable states so missing or stale inputs are not presented as current facts.
+
+## 🔗 Connected features
 
 - Farmer query simulator whose crop and district selectors are populated from the current official Uttar Pradesh import.
 - Sarvam realtime speech transcription through a backend proxy. Farmers review the transcript before generating an advisory.
@@ -49,11 +124,11 @@ The backend reads secrets from `backend/.env`; use `.env.example` as a template.
 - District distress signals comparing imported MSP crop observations with the applicable central MSP. Cost-floor and demand-volume alerts are unavailable because verified district cost and farmer activity data are not integrated.
 - UP Mandi Parishad console with alert filtering and CSV export from the current verified alert feed.
 
-## Data limits
+## 🛡️ Data limits
 
 No illustrative prices, arrivals, trends, distress counts, mandi counts, or farmer-query totals are substituted. A price comparison is not a live buyer quote. Net proceeds remain unavailable until an operator-approved transport rate card is configured. Even then, the net figure excludes mandi, loading, storage, spoilage, and buyer-specific fees until those are independently verified.
 
-## Transport rate card
+## 🚚 Transport rate card
 
 Configure these backend environment variables with approved rupee amounts before relying on the transport and net-estimate columns:
 
@@ -66,13 +141,13 @@ For every routed official mandi report, the app calculates `gross = official mod
 
 Approximate mandi coordinates use Bhuvan / NRSC pins; unpinned markets use district-center proxies. OSRM routing uses OpenStreetMap road data. Device coordinates are sent for the current route request and are not saved by this app.
 
-## Optional PostGIS and scheme configuration
+## 🗺️ Optional PostGIS and scheme configuration
 
 Set `POSTGIS_DATABASE_URL` to a managed PostgreSQL database with PostGIS available. On the first lookup, KrishiSahay creates the spatial tables and seeds the reviewed district-centre and mandi-pin records. An unavailable database falls back safely to those same reviewed in-app points; it never invents a location.
 
 By default, scheme updates use the public UP Agriculture Department AgriDarshan API. `UP_SCHEME_API_BASE` may only point to the official UP Agriculture hosts, and `SCHEME_CACHE_TTL_SECONDS` controls the cache (default: six hours). Scheme entries are source links, not an eligibility or benefit decision.
 
-## Market data API
+## 🔌 Market data API
 
 - `GET /api/v1/market/status` reports configured feed and archived-record freshness.
 - `GET /api/v1/market/options` returns every commodity and district represented by the imported Agmarknet UP records.
@@ -88,7 +163,7 @@ By default, scheme updates use the public UP Agriculture Department AgriDarshan 
 
 Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable protected imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback. `AGMARKNET_LOOKBACK_DAYS` defaults to `2` for daily overlap; set it temporarily to `10` for an initial ten-day backfill (maximum `60`), run one import, then return it to `2`.
 
-## Voice and external channels
+## 🎙️ Voice and external channels
 
 The browser microphone uses Sarvam Saaras realtime ASR via `ws://`/`wss://` at `/ws/voice`. Add `SARVAM_API_KEY` to the backend environment and set `ALLOWED_ORIGINS` to the exact frontend origins. The secret never reaches browser code.
 

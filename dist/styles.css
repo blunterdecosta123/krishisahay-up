@@ -1004,6 +1004,24 @@ body.sidebar-collapsed .topbar-brand {
   color: var(--terracotta);
 }
 
+.trend-metric {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  text-align: right;
+}
+
+.trend-change-label {
+  color: var(--sage);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.trend-change.gain { color: var(--forest); }
+.trend-change.loss { color: var(--terracotta); }
+
 .chart-area {
   height: 186px;
   display: flex;

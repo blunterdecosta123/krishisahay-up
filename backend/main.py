@@ -8,6 +8,7 @@ import ssl
 import time
 import hmac
 import hashlib
+from datetime import date
 from typing import Literal
 from collections import defaultdict, deque
 from urllib.parse import parse_qsl, urlencode
@@ -523,6 +524,7 @@ async def govt_distress(district: str | None = None, commodity: str | None = Non
 async def agmarknet_sync(
     x_sync_token: str | None = Header(default=None),
     history_days: int | None = Query(default=None, ge=1, le=365),
+    through_date: date | None = Query(default=None, description="Last official reporting date to import; omit for today."),
 ):
     expected = os.getenv("SYNC_ADMIN_TOKEN", "")
     if not expected:
@@ -530,7 +532,7 @@ async def agmarknet_sync(
     if not x_sync_token or not hmac.compare_digest(x_sync_token, expected):
         raise HTTPException(status_code=401, detail="Invalid sync authorization")
     try:
-        return sync_agmarknet(lookback_days=history_days)
+        return sync_agmarknet(lookback_days=history_days, through_date=through_date)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:240]) from exc
 

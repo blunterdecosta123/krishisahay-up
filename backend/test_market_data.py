@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -74,6 +75,18 @@ class MarketDataTests(unittest.TestCase):
             market_data.sync_agmarknet(fetcher=fetcher)
         status = json.dumps(market_data.sync_status())
         self.assertIn("Agmarknet", status)
+
+    def test_sync_can_import_a_bounded_historical_window(self):
+        rows = [{"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2025", "Min_Price": "500", "Max_Price": "800", "Modal_Price": "650"}]
+        requested_dates = []
+
+        def fetcher(request, timeout):
+            requested_dates.append(json.loads(request.data)["date"])
+            return FakeResponse({"records": rows})
+
+        result = market_data.sync_agmarknet(fetcher=fetcher, lookback_days=3, through_date=date(2025, 12, 2))
+        self.assertEqual(requested_dates, ["2025-12-02", "2025-12-01", "2025-11-30"])
+        self.assertEqual(result["through_date"], "2025-12-02")
 
     def test_rejects_inconsistent_price_range(self):
         row = {"State": "Uttar Pradesh", "District": "Barabanki", "Market": "Nawabganj", "Commodity": "Potato", "Arrival_Date": "02/12/2026", "Min_Price": "800", "Max_Price": "500", "Modal_Price": "650"}

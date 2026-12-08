@@ -1,6 +1,21 @@
-# KrishiSahay UP
+<div align="center">
+  <img src="dist/logo.png" alt="KrishiSahay UP logo" width="116" />
+  <h1>KrishiSahay UP</h1>
+  <p><strong>Voice-first mandi intelligence for Uttar Pradesh farmers</strong></p>
+  <p>Official market observations · MSP guardrails · Hindi voice advisory</p>
+</div>
 
-An Uttar Pradesh farmer advisory and Mandi Parishad workspace. Farmer recommendations, prices, charts, freshness indicators, and alerts are derived from imported official reports or shown as unavailable. The app does not fill gaps with fabricated market data.
+KrishiSahay UP helps farmers compare imported mandi prices, review official minimum support price (MSP) references, and explore market options by district. Prices, alerts, charts, and freshness details come from imported official reports or are shown as unavailable; the app does not fill data gaps with estimates presented as facts.
+
+## Contents
+
+- [Run locally](#run-locally)
+- [Connected features](#connected-features)
+- [Data limits](#data-limits)
+- [Transport rate card](#transport-rate-card)
+- [Optional PostGIS and scheme configuration](#optional-postgis-and-scheme-configuration)
+- [Market data API](#market-data-api)
+- [Voice and external channels](#voice-and-external-channels)
 
 ## Run locally
 

@@ -393,19 +393,38 @@ function stopVoiceCapture(message='Microphone stopped.',notifyProvider=true){
   voiceSocket=null;voiceButton.disabled=false;if(message)voiceStatus.textContent=message;
 }
 function pcmToBase64(buffer){const bytes=new Uint8Array(buffer);let binary='';for(let i=0;i<bytes.length;i+=1)binary+=String.fromCharCode(bytes[i]);return btoa(binary);}
-function applyTranscriptSlots(transcript){
-  lastAdvisory=null;
-  const lower=transcript.toLowerCase();
-  if(/gehu|wheat|गेहूं|गेहूँ/.test(lower))document.getElementById('crop').value='wheat';
-  else if(/dhaan|paddy|धान/.test(lower))document.getElementById('crop').value='paddy';
-  else if(/sarson|mustard|सरसों/.test(lower))document.getElementById('crop').value='mustard';
-  else if(/pyaaz|onion|प्याज|प्याज़/.test(lower))document.getElementById('crop').value='onion';
-  else if(/aloo|potato|आलू/.test(lower))document.getElementById('crop').value='potato';
-  const normalized=lower.replace(/[०-९]/g,char=>String('०१२३४५६७८९'.indexOf(char)));
-  const qtyMatch=normalized.match(/\b(\d{1,3})\s*(?:quintal|q|क्विंटल)/);
-  if(qtyMatch)document.getElementById('qty').value=qtyMatch[1];
-  availableDistricts.forEach(({key})=>{if(lower.includes(key.toLowerCase()))document.getElementById('district').value=key;});
-  renderAdvisory();
+let transcriptExtractionVersion=0;
+async function applyTranscriptSlots(transcript){
+  const requestVersion=++transcriptExtractionVersion;
+  const apiBase=getApiBase();
+  if(!apiBase)return;
+  try{
+    const response=await fetch(`${apiBase}/api/v1/advisory/extract-slots`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:transcript})});
+    if(!response.ok)throw new Error('slot extraction unavailable');
+    const {slots={}}=await response.json();
+    if(requestVersion!==transcriptExtractionVersion)return;
+    const updates=[];
+    const setSelect=(id,value)=>{
+      if(!value)return;
+      const select=document.getElementById(id);
+      if(!Array.from(select.options).some(option=>option.value===value))return;
+      if(select.value!==value){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));updates.push(id);}
+      syncCustomSelect(select);
+    };
+    setSelect('crop',slots.crop);
+    setSelect('district',slots.district);
+    if(Number.isInteger(slots.qty_quintals)&&slots.qty_quintals>=1&&slots.qty_quintals<=200){
+      const qty=document.getElementById('qty');
+      if(Number(qty.value)!==slots.qty_quintals){qty.value=String(slots.qty_quintals);qty.dispatchEvent(new Event('change',{bubbles:true}));updates.push('qty');}
+    }
+    lastAdvisory=null;
+    renderAdvisory();
+    if(updates.length)voiceStatus.textContent=`Transcript ready · filled ${updates.map(field=>({crop:'crop',district:'district',qty:'quantity'})[field]).join(', ')}`;
+  }catch(error){
+    // The text is still retained in Farmer's words, so the farmer can edit it
+    // and choose fields manually if the official option service is offline.
+    if(requestVersion===transcriptExtractionVersion)voiceStatus.textContent='Transcript ready · check crop, quantity and district';
+  }
 }
 async function startVoiceCapture(){
   if(!navigator.mediaDevices?.getUserMedia){showToast('Microphone capture is unavailable here. Type the query instead.');return;}
@@ -431,7 +450,7 @@ async function startVoiceCapture(){
       if(payload.type==='connected'){voiceStatus.textContent='Connected · speak now';return;}
       const transcript=payload.transcript||payload.text||payload.data?.transcript;
       if(payload.event==='transcript.partial'&&transcript){document.getElementById('queryText').value=voiceTranscript+transcript;voiceStatus.textContent='Listening · review the transcript before use';}
-      if(payload.event==='transcript.final'&&transcript){voiceTranscript+=transcript+' ';document.getElementById('queryText').value=voiceTranscript.trim();applyTranscriptSlots(voiceTranscript);voiceStatus.textContent='Transcript ready · check crop, quantity and district';showToast('Transcript ready. Check the extracted fields before generating the advisory.');}
+      if(payload.event==='transcript.final'&&transcript){voiceTranscript+=transcript+' ';document.getElementById('queryText').value=voiceTranscript.trim();voiceStatus.textContent='Transcript ready · extracting crop, quantity and district…';applyTranscriptSlots(voiceTranscript);showToast('Transcript ready. Checking crop, quantity and district.');}
       if(payload.event==='error'){const message=payload.message||'Speech service failed. Type the query instead.';stopVoiceCapture(message,false);showToast(message);}
       if(payload.event==='session.end')stopVoiceCapture('Transcription complete. You can edit the text before continuing.',false);
     };

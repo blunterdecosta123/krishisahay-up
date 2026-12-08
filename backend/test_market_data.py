@@ -265,6 +265,25 @@ class MarketDataTests(unittest.TestCase):
             self.assertEqual(main._channel_reply("5 quintal potato Barabanki", channel="ivr"), "उत्तर")
         self.assertFalse(build.call_args.kwargs["include_schemes"])
 
+    def test_browser_speech_slot_endpoint_uses_the_shared_hinglish_extractor(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        import main
+        options = {
+            "crops": [{"key": "onion", "label": "Onion"}],
+            "districts": [{"key": "Mahoba", "label": "Mahoba"}],
+        }
+        with patch("main.market_options", return_value=options):
+            response = TestClient(main.app).post(
+                "/api/v1/advisory/extract-slots",
+                json={"text": "Mere pass 10 quintal pyaaz hai mahoba mein"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["slots"],
+            {"crop": "onion", "qty_quintals": 10, "district": "Mahoba"},
+        )
+
     def test_distress_endpoint_only_flags_imported_prices_below_official_msp(self):
         from fastapi.testclient import TestClient
         from unittest.mock import patch

@@ -95,6 +95,12 @@ class SpeechSynthesisRequest(BaseModel):
     language_code: Literal["hi-IN", "en-IN"] = "hi-IN"
 
 
+class SlotExtractionRequest(BaseModel):
+    """A transcript to match against the current official selector catalogue."""
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=2500)
+
+
 def _public_url(path: str) -> str:
     base = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
     if not base.startswith("https://"):
@@ -390,6 +396,17 @@ async def advisory_query(request: AdvisoryRequest):
     slots = request.model_dump(exclude_none=True)
     _record_signal("web", slots, complete=True)
     return await asyncio.to_thread(build_advisory, request)
+
+
+@app.post("/api/v1/advisory/extract-slots")
+async def advisory_extract_slots(request: SlotExtractionRequest):
+    """Extract browser speech fields with the same bilingual rules as IVR and WhatsApp."""
+    try:
+        options = market_options()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Official crop and district options are unavailable") from exc
+    slots = extract_slots(request.text, crops=options["crops"], districts=options["districts"])
+    return {"slots": slots}
 
 
 @app.get("/api/v1/analytics/signals")

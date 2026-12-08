@@ -2837,9 +2837,11 @@ body.sidebar-collapsed .topbar-brand {
 /* Advisory studio sizing and touch targets */
 .advisory-layout {
   width: 100%;
-  max-width: 960px;
+  max-width: 1360px;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
   margin: 0 auto;
   gap: 22px;
+  align-items: start;
 }
 
 .advisory-layout > .panel {

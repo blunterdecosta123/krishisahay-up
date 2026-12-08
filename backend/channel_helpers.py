@@ -156,6 +156,32 @@ def missing_slots(slots: dict[str, Any]) -> list[str]:
     return [field for field in ("crop", "qty_quintals", "district") if not slots.get(field)]
 
 
+def hindi_sell_hold_line(timing: dict[str, Any]) -> str:
+    """Give IVR and WhatsApp the identical, evidence-labelled timing line."""
+    action = timing.get("action")
+    if action == "consider_wait":
+        days = timing.get("best_after_days")
+        return (
+            f"रोकने का संकेत: अगले {days} दिन में बेहतर भाव का सत्यापित अनुमान है। "
+            f"अगर फसल सुरक्षित रख सकते हैं, तो {days} दिन बाद आज का खरीदार भाव फिर जांचकर बेचने पर विचार करें। "
+            "यह पक्का भाव नहीं है।"
+        )
+    if action == "storage_required":
+        return (
+            "रोकने का संभावित संकेत है, लेकिन भंडारण की पुष्टि नहीं है। "
+            "बिना सुरक्षित भंडारण के केवल इस अनुमान के आधार पर फसल न रोकें; आज का खरीदार भाव और खर्च जांचें।"
+        )
+    if action == "no_supported_reason_to_wait":
+        return (
+            "आज बेचने का संकेत: सत्यापित अनुमान में अगले 3 से 4 दिन में आज से बेहतर भाव का पर्याप्त संकेत नहीं मिला। "
+            "इसलिए केवल बेहतर भाव के लिए फसल रोकने की जरूरत नहीं है; मंडी पहुंचने से पहले खरीदार से आज का भाव पक्का करें।"
+        )
+    return (
+        "बेचने या रोकने का कोई पुष्ट संकेत उपलब्ध नहीं है, क्योंकि पूर्वानुमान के लिए पर्याप्त सत्यापित डेटा नहीं मिला। "
+        "आज का खरीदार भाव और खर्च जांचकर ही निर्णय लें।"
+    )
+
+
 def concise_hindi_reply(advisory: dict[str, Any]) -> str:
     """Safe spoken response with no invented quote, buyer or outcome."""
     slots = advisory["slots"]
@@ -181,15 +207,10 @@ def concise_hindi_reply(advisory: dict[str, Any]) -> str:
                 f"दर्ज आधिकारिक इतिहास के मॉडल में {timing['best_after_days']} दिन बाद लगभग "
                 f"{timing['forecast_price_inr_per_quintal']} रुपये प्रति क्विंटल का संभावित स्तर दिख रहा है, "
                 f"जो हाल के औसत से {timing['expected_change_pct']} प्रतिशत अधिक है। "
-                f"अगर फसल सुरक्षित रख सकते हैं, तो {timing['best_after_days']} दिन बाद भाव फिर जांचकर बेचने पर विचार करें। "
-                "यह पक्का भाव नहीं है।"
+                + hindi_sell_hold_line(timing)
             )
-        elif timing.get("action") == "storage_required":
-            response += "मॉडल में 3 से 4 दिन का बेहतर संभावित भाव दिखता है, लेकिन भंडारण की पुष्टि नहीं है। फसल की गुणवत्ता और खर्च देखकर ही रुकने का फैसला करें।"
-        elif timing.get("action") == "no_supported_reason_to_wait":
-            response += "मॉडल को अगले 3 से 4 दिन में आज से बेहतर भाव का पर्याप्त संकेत नहीं मिला। केवल पूर्वानुमान के कारण रुकना जरूरी नहीं है।"
         else:
-            response += "मंडी पहुंचने से पहले खरीदार से आज का भाव और खर्च पक्का करें।"
+            response += hindi_sell_hold_line(timing)
         return response
     return f"{label} की सरकारी रिपोर्ट मिली है, लेकिन पूरा खर्च सत्यापित नहीं है। मंडी से आज का भाव और ढुलाई पक्की करें।"
 

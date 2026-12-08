@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import market_data
 import session_store
 from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory, forecast_price_series, selling_timing_signal
-from channel_helpers import concise_hindi_reply
+from channel_helpers import concise_hindi_reply, hindi_sell_hold_line
 
 
 class FakeResponse:
@@ -315,6 +315,16 @@ class MarketDataTests(unittest.TestCase):
         self.assertIn("Lucknow APMC", reply)
         self.assertIn("3 दिन", reply)
         self.assertIn("पक्का भाव नहीं", reply)
+
+    def test_hindi_timing_line_makes_sell_today_explicit_when_wait_is_not_supported(self):
+        reply = hindi_sell_hold_line({"action": "no_supported_reason_to_wait"})
+        self.assertIn("आज बेचने का संकेत", reply)
+        self.assertIn("फसल रोकने की जरूरत नहीं", reply)
+
+    def test_hindi_timing_line_does_not_invent_a_sell_or_hold_call_without_a_validated_signal(self):
+        reply = hindi_sell_hold_line({"action": "unavailable"})
+        self.assertIn("कोई पुष्ट संकेत उपलब्ध नहीं", reply)
+        self.assertIn("आज का खरीदार भाव", reply)
 
     def test_scheme_endpoint_returns_the_official_source_payload(self):
         from fastapi.testclient import TestClient

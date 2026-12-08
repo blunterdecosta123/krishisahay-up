@@ -393,7 +393,11 @@ function stopVoiceCapture(message='Microphone stopped.',notifyProvider=true){
   voiceSocket=null;voiceButton.disabled=false;if(message)voiceStatus.textContent=message;
 }
 function pcmToBase64(buffer){const bytes=new Uint8Array(buffer);let binary='';for(let i=0;i<bytes.length;i+=1)binary+=String.fromCharCode(bytes[i]);return btoa(binary);}
-let transcriptExtractionVersion=0;
+let transcriptExtractionVersion=0,transcriptExtractionTimer=null;
+function queueTranscriptExtraction(transcript){
+  clearTimeout(transcriptExtractionTimer);
+  transcriptExtractionTimer=setTimeout(()=>applyTranscriptSlots(transcript),350);
+}
 async function applyTranscriptSlots(transcript){
   const requestVersion=++transcriptExtractionVersion;
   const apiBase=getApiBase();
@@ -449,8 +453,8 @@ async function startVoiceCapture(){
       if(payload.type==='error'){const message=payload.message||'Speech service failed. Type the query instead.';stopVoiceCapture(message,false);showToast(message);return;}
       if(payload.type==='connected'){voiceStatus.textContent='Connected · speak now';return;}
       const transcript=payload.transcript||payload.text||payload.data?.transcript;
-      if(payload.event==='transcript.partial'&&transcript){document.getElementById('queryText').value=voiceTranscript+transcript;voiceStatus.textContent='Listening · review the transcript before use';}
-      if(payload.event==='transcript.final'&&transcript){voiceTranscript+=transcript+' ';document.getElementById('queryText').value=voiceTranscript.trim();voiceStatus.textContent='Transcript ready · extracting crop, quantity and district…';applyTranscriptSlots(voiceTranscript);showToast('Transcript ready. Checking crop, quantity and district.');}
+      if(payload.event==='transcript.partial'&&transcript){const currentTranscript=voiceTranscript+transcript;document.getElementById('queryText').value=currentTranscript;voiceStatus.textContent='Listening · filling recognised crop, quantity and district…';queueTranscriptExtraction(currentTranscript);}
+      if(payload.event==='transcript.final'&&transcript){clearTimeout(transcriptExtractionTimer);voiceTranscript+=transcript+' ';document.getElementById('queryText').value=voiceTranscript.trim();voiceStatus.textContent='Transcript ready · extracting crop, quantity and district…';applyTranscriptSlots(voiceTranscript);showToast('Transcript ready. Checking crop, quantity and district.');}
       if(payload.event==='error'){const message=payload.message||'Speech service failed. Type the query instead.';stopVoiceCapture(message,false);showToast(message);}
       if(payload.event==='session.end')stopVoiceCapture('Transcription complete. You can edit the text before continuing.',false);
     };

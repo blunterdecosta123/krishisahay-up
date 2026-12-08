@@ -261,10 +261,13 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
         (day, sum(values["prices"]) / len(values["prices"]), sum(values["arrivals"]) / len(values["arrivals"]))
         for day, values in sorted(daily.items()) if day and values["prices"] and values["arrivals"]
     ]
-    if len(samples) < 10:
+    # A handful of rows is enough to draw a line, but not enough to make a
+    # farmer-facing timing signal. Deep neural models would overfit this amount
+    # of per-crop history even more severely, so require a meaningful series.
+    if len(samples) < 30:
         return {
             "available": False,
-            "reason": "At least 10 dated official reports with arrival quantities are required.",
+            "reason": "At least 30 dated official reports with arrival quantities are required.",
             "observations": len(samples),
             "arrival_observations": len(samples),
             "method": "backtested_arrival_trend_ensemble",
@@ -347,6 +350,68 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
         "validated_mae_inr_per_quintal": _round_cash(best_mae),
         "models": sorted(predictions),
         "disclaimer": "Experimental seven-day planning signal from imported official price and arrival reports. It is backtested against the last-price baseline, not a buyer offer or sell/hold recommendation.",
+    }
+
+
+def selling_timing_signal(rows: list[dict], *, crop: str, cold_storage: bool) -> dict:
+    """Return a conservative 3-4 day planning signal, never a trade instruction.
+
+    The underlying forecast is UP-wide and based only on official imports. A
+    waiting window is surfaced only if a three- or four-day candidate passes
+    the model quality gate and predicts a material gain over the latest
+    observed daily price. Perishable crops require the farmer to confirm storage.
+    """
+    by_day: dict[str, list[float]] = {}
+    for row in rows:
+        try:
+            by_day.setdefault(str(row["arrival_date"]), []).append(float(row["modal_price"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not by_day:
+        return {"available": False, "action": "unavailable", "reason": "No dated official price history is available."}
+    latest_day = max(by_day)
+    latest_price = sum(by_day[latest_day]) / len(by_day[latest_day])
+    candidates = [arrival_informed_forecast(rows, horizon_days=days) for days in (3, 4)]
+    eligible = [item for item in candidates if item.get("available") and item.get("confidence") == "moderate"]
+    if not eligible:
+        explanation = next((str(item.get("reason")) for item in candidates if item.get("reason")), "The forecast quality gate did not pass.")
+        return {
+            "available": False,
+            "action": "unavailable",
+            "reason": explanation,
+            "latest_reported_on": latest_day,
+            "latest_price_inr_per_quintal": _round_cash(latest_price),
+        }
+    best = max(eligible, key=lambda item: float(item["price_inr_per_quintal"]))
+    uplift_pct = ((float(best["price_inr_per_quintal"]) - latest_price) / latest_price * 100) if latest_price else 0.0
+    base = {
+        "available": True,
+        "latest_reported_on": latest_day,
+        "latest_price_inr_per_quintal": _round_cash(latest_price),
+        "best_after_days": best["horizon_days"],
+        "forecast_price_inr_per_quintal": best["price_inr_per_quintal"],
+        "forecast_range_inr_per_quintal": best["range_inr_per_quintal"],
+        "expected_change_pct": round(uplift_pct, 2),
+        "confidence": best["confidence"],
+        "method": best["method"],
+        "disclaimer": "UP-wide planning signal from dated official reports; it is not a guaranteed mandi price or a sell/hold instruction.",
+    }
+    if uplift_pct >= 3:
+        if crop in PERISHABLE and not cold_storage:
+            return {
+                **base,
+                "action": "storage_required",
+                "reason": "A potentially higher 3-4 day price window exists, but storage was not confirmed for this perishable crop.",
+            }
+        return {
+            **base,
+            "action": "consider_wait",
+            "reason": "The quality-gated model indicates a potentially higher price window in 3-4 days. Re-check a live buyer offer before acting.",
+        }
+    return {
+        **base,
+        "action": "no_supported_reason_to_wait",
+        "reason": "The quality-gated model does not show a material 3-4 day gain over the latest official price.",
     }
 
 
@@ -457,6 +522,7 @@ def build_advisory(request: AdvisoryRequest, *, include_schemes: bool = True) ->
     history = market_price_history(request.crop)
     trend = _observed_price_trend(history)
     forecast = arrival_informed_forecast(history)
+    timing = selling_timing_signal(history, crop=request.crop, cold_storage=has_storage)
     trend["forecast_available"] = bool(forecast.get("available"))
     if not official_comparisons:
         action = "data_unavailable"
@@ -465,6 +531,9 @@ def build_advisory(request: AdvisoryRequest, *, include_schemes: bool = True) ->
     else:
         action = "compare_offers"
         reason = "Compare dated official reports and confirm a current buyer offer. Recent movement is historical context, not a forecast."
+        if timing.get("action") == "consider_wait":
+            action = "consider_wait_with_recheck"
+            reason = timing["reason"]
     eligible = request.crop in MSP_ELIGIBLE
     return {
         "data_mode": "official_imports_only",
@@ -492,6 +561,7 @@ def build_advisory(request: AdvisoryRequest, *, include_schemes: bool = True) ->
         "best_mandi": best,
         "trend": trend,
         "arrival_forecast": forecast,
+        "selling_timing": timing,
         # External public scheme retrieval is intentionally excluded from IVR
         # and WhatsApp replies so a slow portal cannot delay a farmer channel.
         "official_schemes": official_schemes(crop=request.crop, district=request.district) if include_schemes else None,

@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory
 from locations import nearest_district, spatial_status, start_spatial_warmup
-from market_data import latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
+from market_data import forecast_history_days, latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from schemes import official_schemes
 from session_store import (
     SessionStoreUnavailable,
@@ -472,7 +472,8 @@ async def govt_schemes(crop: str | None = None, district: str | None = None):
 async def market_history(commodity: str):
     if not commodity or len(commodity) > 100:
         raise HTTPException(status_code=422, detail="Commodity is required")
-    rows = market_price_history(commodity, days=30)
+    history_days = forecast_history_days()
+    rows = market_price_history(commodity, days=history_days)
     daily: dict[str, list[float]] = {}
     for row in rows:
         daily.setdefault(row["arrival_date"], []).append(float(row["modal_price"]))
@@ -480,7 +481,7 @@ async def market_history(commodity: str):
     forecast = arrival_informed_forecast(rows)
     trend = _observed_price_trend(rows)
     trend["forecast_available"] = bool(forecast.get("available"))
-    return {"crop": commodity, "series": series, "trend": trend, "arrival_forecast": forecast, "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}
+    return {"crop": commodity, "series": series, "trend": trend, "arrival_forecast": forecast, "history_window_days": history_days, "source_rows": len(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}
 
 
 @app.get("/api/v1/govt/distress")
@@ -518,14 +519,17 @@ async def govt_distress(district: str | None = None, commodity: str | None = Non
 
 
 @app.post("/api/v1/sync/agmarknet")
-async def agmarknet_sync(x_sync_token: str | None = Header(default=None)):
+async def agmarknet_sync(
+    x_sync_token: str | None = Header(default=None),
+    history_days: int | None = Query(default=None, ge=1, le=90),
+):
     expected = os.getenv("SYNC_ADMIN_TOKEN", "")
     if not expected:
         raise HTTPException(status_code=503, detail="Sync admin token is not configured")
     if not x_sync_token or not hmac.compare_digest(x_sync_token, expected):
         raise HTTPException(status_code=401, detail="Invalid sync authorization")
     try:
-        return sync_agmarknet()
+        return sync_agmarknet(lookback_days=history_days)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:240]) from exc
 

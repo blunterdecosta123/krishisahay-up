@@ -117,7 +117,7 @@ Create `backend/.env` from `backend/.env.example` and add only the integrations 
 - Short-lived Redis session APIs for IVR and WhatsApp slot collection. They store only advisory slots and conversation step, never phone numbers, raw audio, or transcripts.
 - Direct Agmarknet 2.0 UP market import, durable Redis archive, source reporting dates, and freshness status.
 - Official mandi price comparisons routed from the selected district or optional device location. Only routes verified within the selected radius are included.
-- Historical price movement from imported observations, plus a conservative seven-day arrival-informed signal when at least 10 dated official reports include usable arrival tonnage. The signal never becomes a sell/hold recommendation and clearly reports its confidence and range.
+- Historical price movement from imported observations, plus a conservative arrival-informed signal only when at least 30 dated official reports include usable arrival tonnage. A 3-4 day timing window is shown only when rolling backtests beat the last-price baseline; it remains a planning signal, not a guaranteed buyer quote or sell/hold instruction.
 - Official UP Agriculture Department scheme and guideline listings fetched read-only from the public AgriDarshan service, cached for up to six hours. The app does not decide farmer eligibility, application status, funding availability, or district allocation.
 - Optional PostGIS location layer for district anchors and mandi pins. When it is not configured, the app safely continues with the reviewed Bhuvan pins and UP district-centroid proxies.
 - Dated, linked central MSP references and published UP paddy policy links. Live procurement center availability and farmer eligibility are not connected.
@@ -151,17 +151,17 @@ By default, scheme updates use the public UP Agriculture Department AgriDarshan 
 
 - `GET /api/v1/market/status` reports configured feed and archived-record freshness.
 - `GET /api/v1/market/options` returns every commodity and district represented by the imported Agmarknet UP records.
-- `GET /api/v1/market/history?commodity=potato` returns imported daily history, measured movement, and an arrival-informed forecast only when its data-quality rules are met.
+- `GET /api/v1/market/history?commodity=potato` returns up to the configured official-history window, measured movement, and an arrival-informed forecast only when its data-quality rules are met.
 - `GET /api/v1/spatial/status` reports whether managed PostGIS is serving spatial lookups or the reviewed fallback points are active.
 - `GET /api/v1/govt/schemes?crop=wheat&district=Barabanki` reads the public UP Agriculture Department scheme feed and returns its source link and retrieval status.
 - `GET /api/v1/mandis/compare?crop=potato&qty=10&district=Barabanki&radius_km=60` returns verified routes and official reports.
 - `GET /api/v1/govt/distress` returns signals supported by imported reports and official MSP references.
 - `POST /api/v1/advisory/query` returns the full deterministic farmer advisory.
-- `POST /api/v1/sync/agmarknet` imports UP Agmarknet observations and requires `X-Sync-Token`.
+- `POST /api/v1/sync/agmarknet` imports UP Agmarknet observations and requires `X-Sync-Token`. An authorised one-time historical import may use `?history_days=60` (maximum 90); the daily scheduler should omit this parameter.
 - `POST /api/v1/voice/synthesize` returns Sarvam-generated WAV response audio.
 - `POST`, `GET`, and `PATCH /api/v1/sessions` manage privacy-limited Redis session state; `GET /api/v1/sessions/status` reports configuration only.
 
-Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable protected imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback. `AGMARKNET_LOOKBACK_DAYS` defaults to `2` for daily overlap; set it temporarily to `10` for an initial ten-day backfill (maximum `60`), run one import, then return it to `2`.
+Configure a strong `SYNC_ADMIN_TOKEN` in `backend/.env` to enable protected imports. The importer calls Agmarknet 2.0 directly, validates Uttar Pradesh state, crop/district names, price fields, and reporting dates, then stores the records in Upstash Redis when configured. `MARKET_DB_PATH` remains the local development fallback. `AGMARKNET_LOOKBACK_DAYS` defaults to `2` for daily overlap. For an initial 60-90-day history backfill, an administrator calls the same protected route once with `?history_days=60`; it does not alter the normal daily job. `FORECAST_HISTORY_DAYS` defaults to `90`, so the advisory can evaluate a deeper official series after that backfill.
 
 ## 🎙️ Voice and external channels
 

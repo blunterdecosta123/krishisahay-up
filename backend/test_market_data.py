@@ -7,7 +7,8 @@ from urllib.parse import parse_qs, urlparse
 
 import market_data
 import session_store
-from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory
+from advisory import AdvisoryRequest, arrival_informed_forecast, build_advisory, selling_timing_signal
+from channel_helpers import concise_hindi_reply
 
 
 class FakeResponse:
@@ -218,10 +219,10 @@ class MarketDataTests(unittest.TestCase):
         rows = [{"arrival_date": f"2026-12-{day:02d}", "modal_price": 1000 + day, "arrival_tonnes": 10 + day} for day in range(1, 10)]
         forecast = arrival_informed_forecast(rows)
         self.assertFalse(forecast["available"])
-        self.assertIn("10 dated official reports", forecast["reason"])
+        self.assertIn("30 dated official reports", forecast["reason"])
 
     def test_arrival_forecast_uses_price_and_arrival_observations(self):
-        arrivals = [10, 15, 9, 18, 12, 21, 14, 23, 11, 19, 16, 25]
+        arrivals = ([10, 15, 9, 18, 12, 21, 14, 23, 11, 19, 16, 25] * 3)[:30]
         rows = [
             {"arrival_date": f"2026-11-{index:02d}", "modal_price": 900 + 10 * index, "arrival_tonnes": arrival}
             for index, arrival in enumerate(arrivals, 1)
@@ -234,7 +235,7 @@ class MarketDataTests(unittest.TestCase):
         self.assertIn("validated_mae_inr_per_quintal", forecast)
 
     def test_arrival_forecast_stays_hidden_when_backtest_cannot_beat_last_price(self):
-        arrivals = [10, 17, 8, 22, 12, 18, 9, 25, 13, 20, 11, 24, 15, 19, 7]
+        arrivals = ([10, 17, 8, 22, 12, 18, 9, 25, 13, 20, 11, 24, 15, 19, 7] * 2)[:30]
         rows = [
             {"arrival_date": f"2026-11-{index:02d}", "modal_price": 1000, "arrival_tonnes": arrival}
             for index, arrival in enumerate(arrivals, 1)
@@ -242,6 +243,41 @@ class MarketDataTests(unittest.TestCase):
         forecast = arrival_informed_forecast(rows)
         self.assertFalse(forecast["available"])
         self.assertIn("stable enough", forecast["reason"])
+
+    def test_timing_signal_requires_a_validated_three_or_four_day_gain(self):
+        from unittest.mock import patch
+        rows = [{"arrival_date": "2026-12-06", "modal_price": 1000}]
+        candidate = {
+            "available": True,
+            "confidence": "moderate",
+            "horizon_days": 3,
+            "price_inr_per_quintal": 1040,
+            "range_inr_per_quintal": {"low": 1000, "high": 1080},
+            "method": "backtested_arrival_trend_ensemble",
+        }
+        with patch("advisory.arrival_informed_forecast", side_effect=[candidate, {**candidate, "horizon_days": 4, "price_inr_per_quintal": 1030}]):
+            signal = selling_timing_signal(rows, crop="wheat", cold_storage=False)
+        self.assertEqual(signal["action"], "consider_wait")
+        self.assertEqual(signal["best_after_days"], 3)
+        self.assertEqual(signal["forecast_price_inr_per_quintal"], 1040)
+
+    def test_channel_reply_speaks_the_validated_wait_window_after_the_mandi_quote(self):
+        advisory = {
+            "slots": {"crop_label": "Gehu"},
+            "recommendation": {"action": "consider_wait_with_recheck"},
+            "best_mandi": {
+                "reported_at": "2026-12-06", "name": "Lucknow APMC, Lucknow",
+                "modal_price_inr_per_quintal": 2500,
+            },
+            "selling_timing": {
+                "action": "consider_wait", "best_after_days": 3,
+                "forecast_price_inr_per_quintal": 2600, "expected_change_pct": 4.0,
+            },
+        }
+        reply = concise_hindi_reply(advisory)
+        self.assertIn("Lucknow APMC", reply)
+        self.assertIn("3 दिन", reply)
+        self.assertIn("पक्का भाव नहीं", reply)
 
     def test_scheme_endpoint_returns_the_official_source_payload(self):
         from fastapi.testclient import TestClient

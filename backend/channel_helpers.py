@@ -167,12 +167,30 @@ def concise_hindi_reply(advisory: dict[str, Any]) -> str:
             "अभी बेचने या रोकने की सलाह नहीं दी जा रही है। नजदीकी मंडी से आज का भाव पूछकर फिर संपर्क करें।"
         )
     best = advisory.get("best_mandi")
-    if best:
-        return (
-            f"{label} के लिए रिपोर्ट की तारीख {best['reported_at']} है। "
-            f"{best['name']} का दर्ज भाव {best['modal_price_inr_per_quintal']} रुपये प्रति क्विंटल है। "
-            "मंडी पहुंचने से पहले खरीदार से आज का भाव और खर्च पक्का करें।"
+    # A transport rate card may be intentionally unconfigured. In that case a
+    # routed official price is still safe to speak, but it is not a net quote.
+    quoted = best or next(iter(advisory.get("ranked_mandis") or []), None)
+    timing = advisory.get("selling_timing") or {}
+    if quoted:
+        response = (
+            f"{label} के लिए रिपोर्ट की तारीख {quoted['reported_at']} है। "
+            f"{quoted['name']} का दर्ज भाव {quoted['modal_price_inr_per_quintal']} रुपये प्रति क्विंटल है। "
         )
+        if timing.get("action") == "consider_wait":
+            response += (
+                f"दर्ज आधिकारिक इतिहास के मॉडल में {timing['best_after_days']} दिन बाद लगभग "
+                f"{timing['forecast_price_inr_per_quintal']} रुपये प्रति क्विंटल का संभावित स्तर दिख रहा है, "
+                f"जो हाल के औसत से {timing['expected_change_pct']} प्रतिशत अधिक है। "
+                f"अगर फसल सुरक्षित रख सकते हैं, तो {timing['best_after_days']} दिन बाद भाव फिर जांचकर बेचने पर विचार करें। "
+                "यह पक्का भाव नहीं है।"
+            )
+        elif timing.get("action") == "storage_required":
+            response += "मॉडल में 3 से 4 दिन का बेहतर संभावित भाव दिखता है, लेकिन भंडारण की पुष्टि नहीं है। फसल की गुणवत्ता और खर्च देखकर ही रुकने का फैसला करें।"
+        elif timing.get("action") == "no_supported_reason_to_wait":
+            response += "मॉडल को अगले 3 से 4 दिन में आज से बेहतर भाव का पर्याप्त संकेत नहीं मिला। केवल पूर्वानुमान के कारण रुकना जरूरी नहीं है।"
+        else:
+            response += "मंडी पहुंचने से पहले खरीदार से आज का भाव और खर्च पक्का करें।"
+        return response
     return f"{label} की सरकारी रिपोर्ट मिली है, लेकिन पूरा खर्च सत्यापित नहीं है। मंडी से आज का भाव और ढुलाई पक्की करें।"
 
 

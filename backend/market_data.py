@@ -255,13 +255,16 @@ def _read_agmarknet_page(report_date: str, page: int, *, fetcher=None) -> dict[s
     return {"records": records, "total_pages": max(1, int(pagination.get("total_pages", 1) or 1))}
 
 
-def _official_source_rows(*, fetcher=None) -> list[dict[str, Any]]:
+def _official_source_rows(*, fetcher=None, lookback_days: int | None = None) -> list[dict[str, Any]]:
     """Fetch configured recent Agmarknet reporting dates, including every UP page."""
     last_error: RuntimeError | None = None
     collected: list[dict[str, Any]] = []
-    # Daily jobs retain a two-day overlap by default. A controlled backfill can
-    # request up to sixty dates without permitting an unbounded source scan.
-    lookback_days = max(1, min(int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), 60))
+    # Daily jobs retain a two-day overlap by default. An authenticated, one-time
+    # backfill can request a deeper window without turning every daily import
+    # into an expensive historical scan.
+    configured_days = int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2"))
+    requested_days = configured_days if lookback_days is None else lookback_days
+    lookback_days = max(1, min(int(requested_days), 90))
     for offset in range(lookback_days):
         report_date = (datetime.now(IST).date() - timedelta(days=offset)).isoformat()
         try:
@@ -278,12 +281,12 @@ def _official_source_rows(*, fetcher=None) -> list[dict[str, Any]]:
     raise last_error or RuntimeError("Agmarknet 2.0 returned no Uttar Pradesh records")
 
 
-def _sync_agmarknet_redis(*, fetcher=None) -> dict[str, Any]:
+def _sync_agmarknet_redis(*, fetcher=None, lookback_days: int | None = None) -> dict[str, Any]:
     """Import official Agmarknet 2.0 UP records into shared Upstash storage."""
     started = datetime.now(timezone.utc).isoformat()
     seen = saved = 0
     try:
-        source_rows = _official_source_rows(fetcher=fetcher)
+        source_rows = _official_source_rows(fetcher=fetcher, lookback_days=lookback_days)
         seen = len(source_rows)
         records: list[dict[str, Any]] = []
         for source_row in source_rows:
@@ -293,7 +296,7 @@ def _sync_agmarknet_redis(*, fetcher=None) -> dict[str, Any]:
                 records.append(record)
         _store_redis_records(records)
         saved = len(records)
-        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "finished_at": datetime.now(timezone.utc).isoformat()}
+        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "lookback_days": lookback_days or int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), "finished_at": datetime.now(timezone.utc).isoformat()}
         _redis_commands([["SET", _redis_key("last-sync"), json.dumps({**result, "started_at": started, "message": "Agmarknet 2.0 UP import completed"}, separators=(",", ":"))]])
         return result
     except Exception as exc:
@@ -478,8 +481,17 @@ def latest_pilot_market_prices(crop_key: str, *, limit: int = 100) -> list[dict[
     return latest_up_market_prices(crop_key, limit=limit)
 
 
-def market_price_history(crop_key: str, *, days: int = 30) -> list[dict[str, Any]]:
+def forecast_history_days() -> int:
+    """Number of official reporting dates retained for model-quality checks."""
+    try:
+        return max(30, min(int(os.getenv("FORECAST_HISTORY_DAYS", "90")), 365))
+    except ValueError:
+        return 90
+
+
+def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict[str, Any]]:
     """Return imported official UP observations for measured historical signals."""
+    days = forecast_history_days() if days is None else max(1, min(int(days), 365))
     if _use_redis_store():
         earliest = (datetime.now(IST).date().toordinal() - int(days))
         record_ids = _redis_commands([[
@@ -534,14 +546,14 @@ def market_options() -> dict[str, list[dict[str, str]]]:
     }
 
 
-def sync_agmarknet(*, fetcher=None) -> dict[str, Any]:
+def sync_agmarknet(*, fetcher=None, lookback_days: int | None = None) -> dict[str, Any]:
     if _use_redis_store():
-        return _sync_agmarknet_redis(fetcher=fetcher)
+        return _sync_agmarknet_redis(fetcher=fetcher, lookback_days=lookback_days)
     started = datetime.now(timezone.utc).isoformat()
     saved = seen = 0
     conn = _connect()
     try:
-        rows = _official_source_rows(fetcher=fetcher)
+        rows = _official_source_rows(fetcher=fetcher, lookback_days=lookback_days)
         seen = len(rows)
         for row in rows:
             record = normalize_record(row)
@@ -559,7 +571,7 @@ def sync_agmarknet(*, fetcher=None) -> dict[str, Any]:
         conn.commit()
         if seen == 0:
             raise RuntimeError("The official feed returned no records")
-        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "finished_at": datetime.now(timezone.utc).isoformat()}
+        result = {"status": "ok", "records_seen": seen, "records_saved": saved, "lookback_days": lookback_days or int(os.getenv("AGMARKNET_LOOKBACK_DAYS", "2")), "finished_at": datetime.now(timezone.utc).isoformat()}
         conn.execute("INSERT INTO sync_runs(started_at,finished_at,status,records_seen,records_saved,message) VALUES(?,?,?,?,?,?)", (started,result["finished_at"],"ok",seen,saved,"Agmarknet 2.0 UP import completed"))
         conn.commit()
         return result

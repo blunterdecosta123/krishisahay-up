@@ -892,7 +892,7 @@ body.sidebar-collapsed .topbar-brand {
 
 .advisory-layout {
   display: grid;
-  grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.08fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -1663,8 +1663,7 @@ body.sidebar-collapsed .topbar-brand {
 
 /* Sticky Advisory Result Panel */
 .result-panel {
-  position: sticky;
-  top: 88px;
+  position: static;
 }
 
 .result-topline {

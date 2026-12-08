@@ -3,126 +3,530 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#173d2c" />
-  <meta name="description" content="UP-only farmer market intelligence and mandi advisory demo." />
-  <title>KrishiSahay UP — Mandi intelligence</title>
+  <meta name="theme-color" content="#1B6633" />
+  <meta name="description" content="Uttar Pradesh farmer market intelligence, official Agmarknet 2.0 mandi comparison, MSP guardrails, and distress alerts." />
+  <title>KrishiSahay UP | Official Mandi Intelligence</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261205-up-harvest-palette" />
-  <link rel="stylesheet" href="./official-prices.css?v=20261203-2" />
-  <link rel="stylesheet" href="./feature.css?v=20261206-live-data" />
-  <style>.district-tile{grid-column:auto!important}</style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261208-metrics-v23" />
+  <link rel="stylesheet" href="./official-prices.css?v=20261208-freshness-rwd-v20" />
+  <link rel="stylesheet" href="./feature.css?v=20261207-clean-v6" />
 </head>
 <body>
   <div class="scroll-progress" aria-hidden="true"><span></span></div>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
   <div class="app-shell">
-    <aside class="sidebar" aria-label="Main navigation">
-      <a class="brand" href="#overview" aria-label="KrishiSahay home">
-        <span class="brand-mark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3C9.7 3 3 9.7 3 18s6.7 15 15 15 15-6.7 15-15S26.3 3 18 3Z" fill="currentColor"/><path d="M18 27V13m0 7c-4.8 0-7-2.4-7-6 4.5 0 7 2 7 6Zm0-2c0-4.4 2.5-7 7-7 0 4.4-2.5 7-7 7Z" fill="none" stroke="#f6f5ec" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span class="brand-copy"><strong>KrishiSahay</strong><small>UP MANDI INTELLIGENCE</small></span>
-      </a>
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar navigation">
+      <div class="sidebar-header">
+        <a class="brand" href="#overview" aria-label="KrishiSahay home" data-view="overview">
+          <span class="brand-logo-wrap">
+            <img src="./logo.png" alt="KrishiSahay UP logo" class="brand-logo-img" />
+          </span>
+          <span class="brand-copy">
+            <strong class="brand-wordmark">KrishiSahay <span>UP</span></strong>
+            <small>UP MANDI INTELLIGENCE</small>
+          </span>
+        </a>
+        <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" title="Collapse sidebar" aria-label="Collapse sidebar">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M12.5 5L7.5 10L12.5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
       <div class="workspace-label">WORKSPACE</div>
-      <nav class="nav-list">
-        <a class="nav-link active" href="#overview" data-view="overview"><span class="nav-icon">◫</span>Overview</a>
-        <a class="nav-link" href="#advisory" data-view="advisory"><span class="nav-icon">◉</span>Live advisory</a>
-        <a class="nav-link" href="#distress" data-view="distress"><span class="nav-icon">▦</span>Distress alerts <span class="nav-count" id="alertCount">0</span></a>
-        <a class="nav-link" href="#freshness" data-view="freshness"><span class="nav-icon">◷</span>Data freshness</a>
+      <nav class="nav-list" aria-label="Workspace sections">
+        <a class="nav-link active" href="#overview" data-view="overview">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.6"/></svg>
+          </span>
+          <span>Overview</span>
+        </a>
+        <a class="nav-link" href="#advisory" data-view="advisory">
+          <span class="nav-icon" aria-hidden="true">
+            <span class="ui-icon ui-icon-mic"></span>
+          </span>
+          <span>Live advisory</span>
+        </a>
+        <a class="nav-link" href="#distress" data-view="distress">
+          <span class="nav-icon" aria-hidden="true">
+            <span class="ui-icon ui-icon-alert"></span>
+          </span>
+          <span>Distress alerts</span>
+          <span class="nav-count" id="alertCount">0</span>
+        </a>
+        <a class="nav-link" href="#freshness" data-view="freshness">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M10 6.2V10l2.6 1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span>Data freshness</span>
+        </a>
       </nav>
+
+      <div class="sidebar-section-divider"></div>
+      <div class="workspace-label">OFFICIAL PORTALS</div>
+      <div class="sidebar-links">
+        <a class="sidebar-mini-link" href="https://upmandiparishad.upsdc.gov.in/" target="_blank" rel="noopener noreferrer">UP Mandi Parishad</a>
+        <a class="sidebar-mini-link" href="https://agridarshan.up.gov.in/" target="_blank" rel="noopener noreferrer">AgriDarshan UP</a>
+        <a class="sidebar-mini-link" href="https://emandi.up.gov.in/emandi/Account/IndexNew" target="_blank" rel="noopener noreferrer">UP e-Mandi Portal</a>
+        <a class="sidebar-mini-link" href="./privacy.html">Privacy &amp; data policy</a>
+      </div>
+
       <div class="sidebar-bottom">
-        <div class="pilot-card"><span class="pilot-dot"></span><div><strong>Uttar Pradesh</strong><small>All reported districts</small></div></div>
-        <div class="profile"><span class="avatar">MP</span><div><strong>Mandi Parishad</strong><small>Demo console</small></div><span class="profile-more">···</span></div>
+        <div class="pilot-card">
+          <span class="pilot-dot"></span>
+          <div><strong>Uttar Pradesh</strong><small>Agmarknet 2.0 · Official feed</small></div>
+        </div>
       </div>
     </aside>
 
     <main class="main-content">
-      <header class="topbar">
-        <div class="mobile-brand"><span class="brand-mark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3C9.7 3 3 9.7 3 18s6.7 15 15 15 15-6.7 15-15S26.3 3 18 3Z" fill="currentColor"/><path d="M18 27V13m0 7c-4.8 0-7-2.4-7-6 4.5 0 7 2 7 6Zm0-2c0-4.4 2.5-7 7-7 0 4.4-2.5 7-7 7Z" fill="none" stroke="#f6f5ec" stroke-width="1.8" stroke-linecap="round"/></svg></span><strong>KrishiSahay</strong></div>
-        <div class="crumb"><span>UP Operations</span><span class="crumb-sep">/</span><strong id="crumbTitle">Overview</strong></div>
-        <div class="topbar-actions"><span class="data-badge" id="dataBadge"><i></i> Checking UP data</span><button class="icon-button" title="Notifications" aria-label="Notifications">♧<b></b></button><span class="top-avatar">MP</span></div>
+      <header class="topbar" role="banner">
+        <div class="topbar-inner">
+          <div class="topbar-left">
+            <button type="button" class="sidebar-toggle-btn" id="sidebarToggle" aria-label="Toggle sidebar navigation" aria-controls="sidebar" aria-expanded="true" title="Toggle sidebar">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
+
+            <a class="topbar-brand" href="#overview" data-view="overview" aria-label="KrishiSahay UP home">
+              <img src="./logo.png" alt="KrishiSahay UP logo" class="topbar-logo-img" />
+              <span class="topbar-brand-text"><strong class="brand-wordmark">KrishiSahay <span>UP</span></strong></span>
+            </a>
+          </div>
+
+          <nav class="topbar-nav" aria-label="Primary website navigation">
+            <a class="nav-link top-nav-link active" href="#overview" data-view="overview">Overview</a>
+            <a class="nav-link top-nav-link" href="#advisory" data-view="advisory">Live Advisory</a>
+            <a class="nav-link top-nav-link" href="#distress" data-view="distress">Distress Alerts</a>
+            <a class="nav-link top-nav-link" href="#freshness" data-view="freshness">Data Freshness</a>
+          </nav>
+
+          <div class="topbar-actions">
+            <button type="button" class="topbar-cta" data-jump="advisory">New advisory</button>
+            <button type="button" class="icon-button" id="topAlertBell" title="Jump to distress alerts" aria-label="Jump to distress alerts" data-jump="distress">
+              <span class="ui-icon ui-icon-notification" aria-hidden="true"></span>
+              <b></b>
+            </button>
+          </div>
+        </div>
       </header>
 
-      <div class="page-wrap">
-        <section id="overview" class="hero reveal">
-          <div class="hero-image" role="img" aria-label="Farmer looking across a potato field in Uttar Pradesh"></div>
-          <canvas id="particles" aria-hidden="true"></canvas>
-          <div class="hero-content">
-            <div class="hero-eyebrow"><span class="eyebrow-line"></span> UTTAR PRADESH · CENTRAL &amp; EASTERN BELT</div>
-            <h1>Better decisions<br />start <em>closer to home.</em></h1>
-            <p>See what farmers are asking, where prices are under pressure, and how fresh your mandi data is.</p>
-            <button class="hero-cta" data-jump="advisory">Run a farmer advisory <span>↗</span></button>
-          </div>
-          <div class="hero-caption"><span class="live-pulse"></span> Uttar Pradesh workspace <span class="caption-divider">·</span> Agmarknet 2.0</div>
-        </section>
-
-        <section class="stat-grid reveal" aria-label="Uttar Pradesh market summary">
-          <article class="stat-card"><div class="stat-top"><span>UP mandis in imported feed</span><span class="stat-icon green">⌖</span></div><strong id="statMarkets">—</strong><small>Distinct market names in imported UP records</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Fresh price records</span><span class="stat-icon blue">◷</span></div><strong id="statFresh">—</strong><small id="statFreshNote">Freshness is based on arrival date</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Verified distress alerts</span><span class="stat-icon orange">⌁</span></div><strong id="statAlerts">—</strong><small>Imported prices below official MSP</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Farmer queries</span><span class="stat-icon violet">◉</span></div><strong id="statQueries">—</strong><small id="statQueriesNote">Loading anonymized 7-day signals</small></article>
-        </section>
-
-        <section class="section-heading reveal"><div><div class="section-kicker">FIELD SIGNALS</div><h2>What needs attention</h2><p>Signals from imported Uttar Pradesh market records, in one place.</p></div><div class="updated-label" id="updatedLabel"><span class="tiny-clock">◷</span> Waiting for imported records</div></section>
-
-        <section class="overview-grid reveal">
-          <article class="panel trend-panel">
-            <div class="panel-heading"><div><div class="panel-kicker">OFFICIAL PRICE HISTORY</div><h3>Market direction</h3></div><button class="select-like" id="trendCropBtn" aria-label="Selected crop: Potato">Potato <span>⌄</span></button></div>
-            <div class="trend-summary"><div><strong class="trend-status">No verified history</strong><span class="trend-sub">Historical price movement is not a forecast.</span></div><div class="trend-change">—</div></div>
-            <div class="chart-area"><div class="chart-y"></div><div class="chart-empty" aria-live="polite" hidden></div><svg class="trend-chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Verified market history will appear after official records are imported"><path class="chart-fill" d=""/><path class="chart-line" d=""/><path class="arrival-line" d=""/><circle cx="600" cy="85" r="0" class="chart-point"/></svg></div>
-            <div class="chart-legend"><span>Official price history appears after data import</span><span class="chart-footnote">Historical movement is not a forecast</span></div>
-          </article>
-          <article class="panel alerts-panel" id="attentionPanel">
-            <div class="panel-heading"><div><div class="panel-kicker">NEEDS A LOOK</div><h3>Distress alerts</h3></div><a href="#distress" class="text-link" data-view="distress">View all <span>↗</span></a></div>
-            <div class="alert-list" id="topAlerts"></div>
-            <button class="outline-button full-button" data-jump="distress">Open UP alert console</button>
-          </article>
-        </section>
-
-        <section id="advisory" class="section-heading section-gap reveal"><div><div class="section-kicker">FARMER SIMULATOR</div><h2>Test a voice-first advisory</h2><p>Try a query against imported official reports.</p></div><div class="demo-only"><span>WEB</span> Browser mic only · no phone or WhatsApp call</div></section>
-        <section class="advisory-layout reveal">
-          <article class="panel query-panel">
-            <div class="panel-heading"><div><div class="panel-kicker">NEW QUERY</div><h3>Tell us about the harvest</h3></div><span class="step-count">01 <i>/</i> 03</span></div>
-            <div class="query-callout"><span class="mic-icon">◖</span><div><strong>Speak your question</strong><small id="voiceStatus" aria-live="polite">Sarvam transcription · browser microphone · review transcript before use</small></div><button class="mic-button" id="voiceBtn" title="Start microphone" aria-label="Start microphone">●</button></div>
-            <label class="field-label" for="queryText">Farmer’s words</label>
-            <textarea id="queryText" rows="3" placeholder="Describe your crop, quantity and location..."></textarea>
-            <div class="form-grid">
-              <label><span class="field-label">Crop</span><select id="crop" disabled><option>Loading official commodities…</option></select></label>
-              <label><span class="field-label">Quantity</span><div class="input-suffix"><input id="qty" type="number" min="1" max="200" placeholder="Enter quantity" /><span>quintal</span></div></label>
-              <label><span class="field-label">District</span><select id="district" disabled><option>Loading UP districts…</option></select></label>
-              <label><span class="field-label">Storage &amp; transport</span><div class="toggle-stack"><div class="toggle-row"><label class="toggle"><input id="coldStorage" type="checkbox" /><span></span></label><span>Cold storage available</span></div><div class="toggle-row"><label class="toggle"><input id="ownVehicle" type="checkbox" /><span></span></label><span>Own tractor / vehicle</span></div></div></label>
+      <div class="band band-cream">
+        <div class="band-inner">
+          <section id="overview" class="hero reveal">
+            <img class="hero-img" src="./up-field.png?v=20261207-hero-seamless-v15" alt="KrishiSahay UP farmers, tractors, and mandi scene in Uttar Pradesh" />
+            <canvas id="particles" aria-hidden="true"></canvas>
+            <div class="hero-content">
+              <div class="hero-badges">
+                <div class="hero-eyebrow">UTTAR PRADESH · CENTRAL &amp; EASTERN BELT</div>
+                <div class="hero-caption"><span class="live-pulse"></span> Agmarknet 2.0 Live</div>
+              </div>
+              <h1>Better mandi decisions<br />start <em>closer to home.</em></h1>
+              <p>Verified Uttar Pradesh mandi prices, central MSP guardrails, official state schemes, and district distress intelligence without fabricated market data.</p>
+              <div class="hero-actions">
+                <button type="button" class="hero-cta" data-jump="advisory">Run a farmer advisory</button>
+                <button type="button" class="hero-secondary" data-jump="distress">Explore district alerts</button>
+              </div>
             </div>
-            <aside class="storage-directory-note"><div><strong>Need to find cold storage?</strong><p>Search the National Horticulture Board registry by state and district. Listings do not confirm current space, crop suitability, or charges; call the facility before deciding. Storage charges are not included in this estimate.</p></div><a href="https://www.nhb.gov.in/ColdStorageRegistry/csrProjectStatusNew.aspx" target="_blank" rel="noopener noreferrer">Search official registry ↗</a></aside>
-            <div class="origin-controls"><div><strong>Improve distance estimate</strong><small id="originStatus" aria-live="polite">Optional: use your device location for this query.</small></div><div class="origin-actions"><button type="button" class="origin-button" id="useLocation">Use my location</button><button type="button" class="origin-button clear-origin" id="clearLocation" hidden>Clear</button></div><p>Your coordinates are sent to the routing service for this request. They are not saved by KrishiSahay; the routing provider’s data policies apply.</p></div>
-            <button class="primary-button" id="runQuery">Generate advisory <span>↗</span></button>
-            <p class="query-note">Only imported official market observations are displayed. Local charges and buyer offers must be verified.</p>
-          </article>
-          <article class="panel result-panel" id="resultPanel" aria-live="polite">
-            <div class="result-topline"><div><div class="panel-kicker">ADVISORY PREVIEW</div><h3 id="resultTitle">No advisory yet</h3><p id="resultLocation">Barabanki, Uttar Pradesh</p></div><span class="result-ready"><i></i> Awaiting query</span></div>
-            <div class="advisory-callout"><div class="callout-label">SUGGESTED NEXT STEP</div><div class="recommendation" id="recommendation">Generate an advisory to check official reports</div><p id="recommendationText">No sample prices or forecast are substituted.</p><button id="speakBtn" class="speak-link">◖ Listen to the summary</button></div>
-            <div class="guardrail-note" id="guardrailNote" hidden></div>
-            <div class="guardrail-note procurement-note" id="procurementNote" hidden></div>
-            <section class="official-scheme-panel" id="officialSchemePanel" aria-live="polite" hidden></section>
-            <section class="official-price-panel" id="officialPricePanel" aria-live="polite" hidden></section>
-          </article>
-        </section>
+          </section>
 
-        <section id="distress" class="section-heading section-gap reveal"><div><div class="section-kicker">UP MANDI PARISHAD</div><h2>District distress signals</h2><p>Alerts compare imported MSP crop prices with the published central MSP. Cost-floor alerts need verified UP cost data.</p></div><button class="outline-button" id="exportCsv">↓ Export summary</button></section>
-        <section class="distress-layout reveal">
-          <article class="panel map-panel"><div class="panel-heading"><div><div class="panel-kicker">UTTAR PRADESH</div><h3>Alert activity by district</h3></div><div class="map-legend"><span><i class="legend-low"></i> No alert</span><span><i class="legend-med"></i> Medium</span><span><i class="legend-high"></i> High</span></div></div><div class="district-grid" id="districtGrid" aria-label="District alert intensity"></div><div class="map-foot"><span id="alertBasis">No imported observations have been checked yet.</span><span>Click a district to filter alerts</span></div></article>
-          <article class="panel alert-detail"><div class="panel-heading"><div><div class="panel-kicker">ALERT QUEUE</div><h3>Review signals</h3></div><select id="alertFilter" class="select-like"><option value="All">All districts</option></select></div><div id="alertQueue" class="queue-list"></div></article>
-        </section>
+          <section class="stat-grid reveal" aria-label="Uttar Pradesh market summary">
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>UP mandis in feed</span>
+                <span class="stat-icon green" aria-hidden="true">
+                  <span class="ui-icon ui-icon-location"></span>
+                </span>
+              </div>
+              <strong id="statMarkets">0</strong>
+              <small>Distinct market names in imported UP records</small>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>Fresh price records</span>
+                <span class="stat-icon blue" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v4l2.8 1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+              </div>
+              <strong id="statFresh">N/A</strong>
+              <small id="statFreshNote">Freshness is based on arrival date</small>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>Verified distress alerts</span>
+                <span class="stat-icon orange" aria-hidden="true">
+                  <span class="ui-icon ui-icon-alert"></span>
+                </span>
+              </div>
+              <strong id="statAlerts">0</strong>
+              <small>Imported prices below official MSP</small>
+            </article>
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>Farmer queries</span>
+                <span class="stat-icon violet" aria-hidden="true">
+                  <span class="ui-icon ui-icon-inspect"></span>
+                </span>
+              </div>
+              <strong id="statQueries">0</strong>
+              <small id="statQueriesNote">Loading anonymized 7-day signals</small>
+            </article>
+          </section>
 
-        <section id="freshness" class="section-heading section-gap reveal"><div><div class="section-kicker">SOURCE HEALTH</div><h2>Know when data is stale</h2><p>Advisories always show the source reporting date.</p></div><button class="outline-button" id="syncButton">⟳ Check feed status</button></section>
-        <section class="freshness-layout reveal">
-          <article class="panel freshness-overview"><div class="freshness-score"><div class="score-ring"><strong id="freshPercent">—</strong><small>fresh</small></div><div><div class="panel-kicker">UP PRICE DATA</div><h3 id="marketRecordCount">Waiting for official feed status</h3><p id="lastSync">No local prices are substituted when the feed is empty.</p></div></div><div class="freshness-bar"><span style="width:0%"></span></div><div class="freshness-key"><span><i class="fresh"></i> Official records <strong id="officialRecordCount">0</strong></span><span><i class="stale"></i> Stale records <strong id="staleRecordCount">0</strong></span></div></article>
-          <article class="panel source-panel"><div class="panel-heading"><div><div class="panel-kicker">INGESTION SOURCES</div><h3>UP mandi feeds</h3></div><span class="status-pill" id="marketSourceBadge"><i></i> Checking feed</span></div><div class="source-row"><span class="source-symbol">A</span><div><strong>Agmarknet 2.0</strong><small>Official weighted market price · reporting date</small></div><span class="source-state" id="marketSourceState">Checking import status</span></div><div class="source-row"><span class="source-symbol up-symbol">UP</span><div><strong>UP e-Mandi</strong><small>District market context</small></div><span class="source-state">Not connected</span></div><div class="source-row"><span class="source-symbol gov-symbol">₹</span><div><strong>Official central MSP</strong><small>PIB approved crop rates · dated reference</small></div><span class="source-state">Source linked</span></div><div class="source-row"><span class="source-symbol up-symbol">UP</span><div><strong>UP e-Kharid / e-Mandi</strong><small>Paddy policy window · center capacity is not live</small></div><span class="source-state">Policy linked</span></div></article>
-        </section>
-        <footer class="footer"><div><span class="footer-mark">✳</span> <strong>KrishiSahay</strong> <span class="footer-muted">Built for farmers across Uttar Pradesh.</span></div><div class="footer-right"><a href="./privacy.html" style="color:inherit">Privacy</a><span>·</span><a href="./data-deletion.html" style="color:inherit">Data deletion</a><span>·</span> INFORMATIONAL PILOT · CONFIRM OFFERS WITH THE MANDI</div></footer>
+          <section class="section-heading reveal no-accent">
+            <div>
+              <div class="section-kicker">FIELD SIGNALS</div>
+              <h2>What needs attention</h2>
+              <p>Price direction and active MSP distress signals derived strictly from imported Uttar Pradesh observations.</p>
+            </div>
+            <div class="updated-label" id="updatedLabel"><span class="tiny-clock">◷</span> Waiting for imported records</div>
+          </section>
+
+          <section class="overview-grid reveal">
+            <article class="panel trend-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">OFFICIAL PRICE HISTORY</div>
+                  <h3>Market direction</h3>
+                </div>
+                <select id="trendCropSelect" aria-label="Select crop for market direction" disabled><option>Loading official crops...</option></select>
+              </div>
+              <div class="trend-summary">
+                <div>
+                  <strong class="trend-status">No verified history</strong>
+                  <span class="trend-sub">Historical price movement is not a forecast.</span>
+                </div>
+                <div class="trend-change">N/A</div>
+              </div>
+              <div class="chart-area">
+                <div class="chart-y"></div>
+                <div class="chart-empty" aria-live="polite" hidden></div>
+                <div class="chart-tooltip" id="chartTooltip" hidden></div>
+                <svg class="trend-chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Verified market history will appear after official records are imported">
+                  <defs>
+                    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#529944" stop-opacity="0.28"/>
+                      <stop offset="100%" stop-color="#529944" stop-opacity="0.01"/>
+                    </linearGradient>
+                  </defs>
+                  <path class="chart-fill" d=""/>
+                  <path class="chart-line" d=""/>
+                  <path class="arrival-line" d=""/>
+                  <g class="chart-dots"></g>
+                  <circle cx="600" cy="85" r="0" class="chart-point"/>
+                </svg>
+              </div>
+              <div class="chart-legend">
+                <span>Official price history appears after data import</span>
+                <span class="chart-footnote">Historical movement is not a forecast</span>
+              </div>
+            </article>
+
+            <article class="panel alerts-panel" id="attentionPanel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">NEEDS A LOOK</div>
+                  <h3>Distress alerts</h3>
+                </div>
+                <a href="#distress" class="text-link" data-view="distress">View all</a>
+              </div>
+              <div class="alert-list" id="topAlerts"></div>
+              <button type="button" class="outline-button full-button" data-jump="distress">Open UP alert console</button>
+            </article>
+          </section>
+        </div>
       </div>
+
+      <div class="band band-cream advisory-band">
+        <div class="band-inner">
+          <section id="advisory" class="section-heading reveal no-accent">
+            <div>
+              <div class="section-kicker">FARMER SIMULATOR</div>
+              <h2>Voice-first advisory studio</h2>
+              <p>Speak or select your harvest details to compare official UP mandi observations, road distances, MSP guardrails, and schemes.</p>
+            </div>
+            <div class="demo-only"><span>WEB</span> Browser mic only · no phone or WhatsApp call</div>
+          </section>
+
+          <section class="advisory-layout reveal">
+            <article class="panel query-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">NEW QUERY</div>
+                  <h3>Tell us about the harvest</h3>
+                </div>
+                <span class="step-count">01 <i>/</i> 03</span>
+              </div>
+
+              <div class="query-callout">
+
+                <div>
+                  <strong>Speak your question</strong>
+                  <small id="voiceStatus" aria-live="polite">Sarvam transcription · browser microphone · review transcript before use</small>
+                </div>
+                <button type="button" class="mic-button" id="voiceBtn" title="Start microphone" aria-label="Start microphone"><span class="ui-icon ui-icon-mic" aria-hidden="true"></span></button>
+              </div>
+
+              <div class="quick-crop-bar" id="quickCropBar" aria-label="Quick crop presets">
+                <button type="button" class="quick-chip" data-crop-pick="potato">Aloo (Potato)</button>
+                <button type="button" class="quick-chip" data-crop-pick="wheat">Gehu (Wheat)</button>
+                <button type="button" class="quick-chip" data-crop-pick="paddy">Dhaan (Paddy)</button>
+                <button type="button" class="quick-chip" data-crop-pick="mustard">Sarson (Mustard)</button>
+                <button type="button" class="quick-chip" data-crop-pick="onion">Pyaaz (Onion)</button>
+              </div>
+
+              <label class="field-label" for="queryText">Farmer’s words</label>
+              <textarea id="queryText" rows="3" placeholder="Example: Mere paas 10 quintal aloo hai Barabanki mein..."></textarea>
+
+              <div class="form-grid">
+                <div class="field-group"><span class="field-label">Crop</span><select id="crop" disabled><option>Loading official commodities…</option></select></div>
+                <label class="field-group"><span class="field-label">Quantity</span><div class="input-suffix"><input id="qty" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="Enter quantity" /><span>quintal</span></div></label>
+                <div class="field-group"><span class="field-label">District</span><select id="district" disabled><option>Loading UP districts…</option></select></div>
+                <div class="field-group"><span class="field-label">Storage &amp; transport</span><div class="toggle-stack"><div class="toggle-row"><label class="toggle"><input id="coldStorage" type="checkbox" /><span></span></label><span>Cold storage available</span></div><div class="toggle-row"><label class="toggle"><input id="ownVehicle" type="checkbox" /><span></span></label><span>Own tractor / vehicle</span></div></div></div>
+              </div>
+
+              <aside class="storage-directory-note">
+                <div>
+                  <strong>Need to find cold storage?</strong>
+                  <p>Search the National Horticulture Board registry by state and district. Listings do not confirm current space, crop suitability, or charges; call the facility before deciding.</p>
+                </div>
+                <a href="https://www.nhb.gov.in/ColdStorageRegistry/csrProjectStatusNew.aspx" target="_blank" rel="noopener noreferrer"><span class="ui-icon ui-icon-inspect" aria-hidden="true"></span><span>Search official registry</span></a>
+              </aside>
+
+              <div class="origin-controls">
+                <div>
+                  <strong>Improve distance estimate</strong>
+                  <small id="originStatus" aria-live="polite">Optional: use your device location for this query.</small>
+                </div>
+                <div class="origin-actions">
+                  <button type="button" class="origin-button" id="useLocation"><span class="ui-icon ui-icon-location" aria-hidden="true"></span><span>Use my location</span></button>
+                  <button type="button" class="origin-button clear-origin" id="clearLocation" hidden>Clear</button>
+                </div>
+                <p>Your precise coordinates are used to estimate this route only. KrishiSahay does not save them.</p>
+              </div>
+
+              <button type="button" class="primary-button" id="runQuery">Generate advisory</button>
+              <p class="query-note">Only imported official market observations are displayed. Local charges and buyer offers must be verified.</p>
+            </article>
+
+            <article class="panel result-panel" id="resultPanel" aria-live="polite">
+              <div class="result-topline">
+                <div>
+                  <div class="panel-kicker">ADVISORY PREVIEW</div>
+                  <h3 id="resultTitle">No advisory yet</h3>
+                  <p id="resultLocation">Barabanki, Uttar Pradesh</p>
+                </div>
+                <span class="result-ready" id="resultReadyBadge"><i></i> Awaiting query</span>
+              </div>
+
+              <div class="advisory-callout">
+                <div class="callout-label">SUGGESTED NEXT STEP</div>
+                <div class="recommendation" id="recommendation">Generate an advisory to check official reports</div>
+                <p id="recommendationText">No sample prices or forecast are substituted.</p>
+                <button type="button" id="speakBtn" class="speak-link">◖ Listen to the summary (Hindi)</button>
+              </div>
+
+              <div class="guardrail-note" id="guardrailNote" hidden></div>
+              <div class="guardrail-note procurement-note" id="procurementNote" hidden></div>
+              <section class="official-scheme-panel" id="officialSchemePanel" aria-live="polite" hidden></section>
+              <section class="official-price-panel" id="officialPricePanel" aria-live="polite" hidden></section>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      <div class="band band-cream">
+        <div class="band-inner">
+          <section id="distress" class="section-heading reveal no-accent">
+            <div>
+              <div class="section-kicker">UP MANDI PARISHAD</div>
+              <h2>District distress signals</h2>
+              <p>Alerts compare imported MSP crop prices with the published central MSP. Cost-floor alerts need verified UP cost data.</p>
+            </div>
+            <button type="button" class="outline-button" id="exportCsv">↓ Export CSV summary</button>
+          </section>
+
+          <section class="distress-layout reveal">
+            <article class="panel map-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">UTTAR PRADESH</div>
+                  <h3>Alert activity by district</h3>
+                </div>
+                <div class="map-legend">
+                  <span><i class="legend-low"></i> No alert</span>
+                  <span><i class="legend-med"></i> Medium</span>
+                  <span><i class="legend-high"></i> High</span>
+                </div>
+              </div>
+
+              <div class="district-toolbar">
+                <input type="search" id="districtSearch" class="district-search" placeholder="Filter UP districts…" aria-label="Filter UP districts" />
+                <select id="severityFilter" class="select-like severity-select" aria-label="Filter districts by alert level">
+                  <option value="all">All levels</option>
+                  <option value="none">No alert</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+
+              <div class="district-grid" id="districtGrid" aria-label="District alert intensity"></div>
+              <div class="map-foot">
+                <span id="alertBasis">No imported observations have been checked yet.</span>
+                <span>Click a district to filter alerts</span>
+              </div>
+            </article>
+
+            <article class="panel alert-detail">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">ALERT QUEUE</div>
+                  <h3>Review signals</h3>
+                </div>
+                <select id="alertFilter" class="select-like"><option value="All">All districts</option></select>
+              </div>
+              <div id="alertQueue" class="queue-list"></div>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      <div class="band band-cream freshness-band">
+        <div class="band-inner">
+          <section id="freshness" class="section-heading reveal no-accent">
+            <div>
+              <div class="section-kicker">SOURCE HEALTH</div>
+              <h2>Know when data is stale</h2>
+              <p>Advisories always surface the source reporting date and freshness status.</p>
+            </div>
+            <button type="button" class="outline-button" id="syncButton">⟳ Refresh feed status</button>
+          </section>
+
+          <section class="freshness-layout reveal">
+            <article class="panel freshness-overview">
+              <div class="panel-heading freshness-panel-head">
+                <div>
+                  <div class="panel-kicker">UP PRICE DATA</div>
+                  <h3 id="marketRecordCount">Waiting for official feed status</h3>
+                </div>
+                <span class="freshness-verdict" id="freshnessVerdict">Checking</span>
+              </div>
+
+              <div class="freshness-score">
+                <div class="score-ring"><strong id="freshPercent">N/A</strong><small>fresh</small></div>
+                <div class="freshness-summary">
+                  <p id="lastSync">No local prices are substituted when the feed is empty.</p>
+                  <small class="freshness-rule">Fresh means reporting date within the last 1 day. Older observations stay labeled with their exact date.</small>
+                </div>
+              </div>
+
+              <div class="freshness-bar" aria-label="Proportion of fresh records"><span id="freshnessBarFill" style="width:0%"></span></div>
+
+              <div class="freshness-metrics">
+                <div class="freshness-metric">
+                  <span class="metric-label"><i class="metric-dot fresh"></i> Fresh (≤ 1 day)</span>
+                  <strong id="freshRecordCount">0</strong>
+                </div>
+                <div class="freshness-metric">
+                  <span class="metric-label"><i class="metric-dot stale"></i> Stale archive</span>
+                  <strong id="staleRecordCount">0</strong>
+                </div>
+                <div class="freshness-metric">
+                  <span class="metric-label"><span class="ui-icon ui-icon-archive metric-ui-icon" aria-hidden="true"></span> Total archived</span>
+                  <strong id="officialRecordCount">0</strong>
+                </div>
+              </div>
+
+              <div class="freshness-meta-grid">
+                <div><small>Import seen</small><strong id="syncSeenCount">—</strong></div>
+                <div><small>Saved</small><strong id="syncSavedCount">—</strong></div>
+                <div><small>Mandis tracked</small><strong id="syncMarketsCount">0</strong></div>
+                <div><small>Advisory</small><strong id="syncAdvisoryReady">Checking</strong></div>
+              </div>
+            </article>
+
+            <article class="panel source-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="panel-kicker">INGESTION SOURCES</div>
+                  <h3>UP mandi feeds</h3>
+                </div>
+                <span class="status-pill" id="marketSourceBadge"><i></i> Checking feed</span>
+              </div>
+              <div class="source-row"><span class="source-symbol"><span class="ui-icon ui-icon-archive" aria-hidden="true"></span></span><div><strong>Agmarknet 2.0</strong><small>Official weighted market price · reporting date</small></div><span class="source-state" id="marketSourceState">Checking import status</span></div>
+              <div class="source-row"><span class="source-symbol up-symbol">UP</span><div><strong>UP e-Mandi</strong><small>District market context</small></div><span class="source-state state-muted">Not connected</span></div>
+              <div class="source-row"><span class="source-symbol gov-symbol">₹</span><div><strong>Official central MSP</strong><small>PIB approved crop rates · dated reference</small></div><span class="source-state state-ok">Source linked</span></div>
+              <div class="source-row"><span class="source-symbol up-symbol">UP</span><div><strong>UP e-Kharid / e-Mandi</strong><small>Paddy policy window · center capacity is not live</small></div><span class="source-state state-info">Policy linked</span></div>
+              <p class="freshness-policy-note" id="freshnessNote">Freshness is measured from the official arrival reporting date.</p>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <div class="footer-grid">
+            <div class="footer-col footer-about">
+              <a class="footer-brand-link" href="#overview" data-view="overview">
+                <span class="brand-logo-wrap footer-logo-wrap">
+                  <img src="./logo.png" alt="KrishiSahay UP logo" class="brand-logo-img" />
+                </span>
+                <div>
+                  <strong class="brand-wordmark">KrishiSahay <span>UP</span></strong>
+                  <small>UP MANDI INTELLIGENCE</small>
+                </div>
+              </a>
+              <p>Empowering Uttar Pradesh farmers and Mandi Parishad teams with verified Agmarknet 2.0 prices, central MSP guardrails, and voice-first Hindi advisories.</p>
+              <span class="footer-pill">Uttar Pradesh · Informational Pilot</span>
+            </div>
+
+            <div class="footer-col">
+              <h4>Platform</h4>
+              <ul>
+                <li><a href="#overview" data-view="overview">Market Overview</a></li>
+                <li><a href="#advisory" data-view="advisory">Voice Advisory Studio</a></li>
+                <li><a href="#distress" data-view="distress">District Distress Signals</a></li>
+                <li><a href="#freshness" data-view="freshness">Data Freshness &amp; Feeds</a></li>
+              </ul>
+            </div>
+
+            <div class="footer-col">
+              <h4>Official Resources</h4>
+              <ul>
+                <li><a href="https://upmandiparishad.upsdc.gov.in/" target="_blank" rel="noopener noreferrer">UP Mandi Parishad</a></li>
+                <li><a href="https://agridarshan.up.gov.in/" target="_blank" rel="noopener noreferrer">AgriDarshan UP</a></li>
+                <li><a href="https://emandi.up.gov.in/emandi/Account/IndexNew" target="_blank" rel="noopener noreferrer">UP e-Mandi Registration</a></li>
+                <li><a href="https://www.nhb.gov.in/ColdStorageRegistry/csrProjectStatusNew.aspx" target="_blank" rel="noopener noreferrer">NHB Cold Storage Registry</a></li>
+              </ul>
+            </div>
+
+            <div class="footer-col">
+              <h4>Transparency &amp; Legal</h4>
+              <ul>
+                <li><a href="./privacy.html">Privacy Policy</a></li>
+                <li><a href="./data-deletion.html">Data Deletion Instructions</a></li>
+                <li><a href="#freshness" data-view="freshness">Source Methodology</a></li>
+              </ul>
+              <p class="footer-note">No fabricated prices or forecasts are ever substituted. Confirm live offers directly at the mandi.</p>
+            </div>
+          </div>
+
+          <div class="footer-bottom">
+            <span>© 2026 KrishiSahay UP · Built for farmers across Uttar Pradesh.</span>
+            <span>Data: Agmarknet 2.0 · AgriDarshan UP · PIB Central MSP · OSM / Bhuvan</span>
+          </div>
+        </div>
+      </footer>
     </main>
   </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="./api-config.js?v=20261203-2"></script>
-  <script src="./app.js?v=20261206-live-data" defer></script>
+  <script src="./api-config.js?v=20261207-localapi-2"></script>
+  <script src="./app.js?v=20261208-metrics-v23" defer></script>
 </body>
 </html>

@@ -20,7 +20,7 @@ from fastapi import Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from advisory import AdvisoryRequest, CROPS, MSP_TABLE, _observed_price_trend, arrival_informed_forecast, build_advisory
-from locations import spatial_status, start_spatial_warmup
+from locations import nearest_district, spatial_status, start_spatial_warmup
 from market_data import latest_market_prices, latest_up_market_prices, market_options, market_price_history, sync_agmarknet, sync_status
 from schemes import official_schemes
 from session_store import (
@@ -431,6 +431,15 @@ async def market_options_endpoint():
 async def spatial_layer_status():
     """Configuration-safe status of PostGIS location lookups and fallback points."""
     return await asyncio.to_thread(spatial_status)
+
+
+@app.get("/api/v1/spatial/nearest-district")
+async def spatial_nearest_district(latitude: float = Query(..., ge=-90, le=90), longitude: float = Query(..., ge=-180, le=180)):
+    match = await asyncio.to_thread(nearest_district, latitude, longitude)
+    if match is None:
+        raise HTTPException(status_code=404, detail="No reviewed district location is available")
+    district, distance_km = match
+    return {"district": district, "distance_km": round(distance_km, 1)}
 
 
 @app.get("/api/v1/govt/schemes")

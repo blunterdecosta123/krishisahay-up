@@ -10,6 +10,7 @@ matching pin fall back to an explicitly labeled district-center anchor.
 from __future__ import annotations
 
 import json
+import math
 import os
 import ssl
 import threading
@@ -229,6 +230,24 @@ def district_coordinates(district: str) -> tuple[float, float] | None:
         if point:
             return point
     return DISTRICT_CENTERS.get(district)
+
+
+def nearest_district(latitude: float, longitude: float) -> tuple[str, float] | None:
+    best: tuple[str, float] | None = None
+    lat1 = math.radians(latitude)
+    for district in DISTRICT_CENTERS:
+        point = district_coordinates(district)
+        if not point:
+            continue
+        lon2, lat2 = point
+        lat2_rad = math.radians(lat2)
+        dlat = lat2_rad - lat1
+        dlon = math.radians(lon2 - longitude)
+        haversine = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2_rad) * math.sin(dlon / 2) ** 2
+        distance_km = 6371.0 * 2 * math.asin(math.sqrt(min(1.0, haversine)))
+        if best is None or distance_km < best[1]:
+            best = (district, distance_km)
+    return best
 
 
 def mandi_coordinates(market_name: str) -> tuple[float, float] | None:

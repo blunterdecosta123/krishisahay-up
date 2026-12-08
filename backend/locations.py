@@ -94,6 +94,7 @@ _spatial_initialized = False
 _spatial_error: str | None = None
 _spatial_retry_after = 0.0
 _postgis_district_centers: dict[str, tuple[float, float]] = {}
+_postgis_district_names: dict[str, str] = {}
 _postgis_mandi_pins: dict[str, tuple[float, float]] = {}
 _spatial_warmup_started = False
 
@@ -114,7 +115,7 @@ def _initialize_postgis() -> bool:
     keeps an infrastructure outage from changing an advisory into a failure.
     """
     global _spatial_initialized, _spatial_error, _spatial_retry_after
-    global _postgis_district_centers, _postgis_mandi_pins
+    global _postgis_district_centers, _postgis_district_names, _postgis_mandi_pins
     dsn = _postgis_dsn()
     if not dsn:
         return False
@@ -179,10 +180,12 @@ def _initialize_postgis() -> bool:
                     # connection for every row would block a single-worker
                     # service long enough for platform health checks to fail.
                     cursor.execute("SELECT district_name, ST_X(geom), ST_Y(geom) FROM up_district_centers")
-                    _postgis_district_centers = {
-                        str(name).casefold(): (float(longitude), float(latitude))
-                        for name, longitude, latitude in cursor.fetchall()
-                    }
+                    _postgis_district_centers = {}
+                    _postgis_district_names = {}
+                    for name, longitude, latitude in cursor.fetchall():
+                        key = str(name).casefold()
+                        _postgis_district_centers[key] = (float(longitude), float(latitude))
+                        _postgis_district_names[key] = str(name)
                     cursor.execute("SELECT mandi_key, ST_X(geom), ST_Y(geom) FROM up_mandi_locations")
                     _postgis_mandi_pins = {
                         str(name).casefold(): (float(longitude), float(latitude))

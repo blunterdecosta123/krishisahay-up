@@ -259,7 +259,7 @@ async function requestBackendAdvisory(){
 }
 document.getElementById('useLocation').addEventListener('click',()=>{
   const status=document.getElementById('originStatus');
-  if(!('geolocation'in navigator)){status.textContent='Location is not available in this browser. A UP district-centroid route proxy will be used.';return;}
+  if(!('geolocation'in navigator)){status.textContent='Location is not available in this browser. Your selected district is unchanged.';return;}
   const button=document.getElementById('useLocation');button.disabled=true;status.textContent='Waiting for device location permission…';
   navigator.geolocation.getCurrentPosition(async position=>{
     const coordinates={latitude:position.coords.latitude,longitude:position.coords.longitude};

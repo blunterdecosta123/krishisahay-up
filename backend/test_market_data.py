@@ -291,6 +291,19 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(reports[0]["district"], "Badaun")
         self.assertGreater(reports[0]["approx_distance_km"], 0)
 
+    def test_location_endpoint_matches_lucknow_to_lucknow_district(self):
+        from fastapi.testclient import TestClient
+        import main
+
+        response = TestClient(main.app).get(
+            "/api/v1/spatial/nearest-district",
+            params={"latitude": 26.846694, "longitude": 80.946166},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["district"], "Lucknow")
+        self.assertLess(body["distance_km"], 10)
+
     def test_session_store_never_accepts_raw_transcripts(self):
         from fastapi.testclient import TestClient
         import main

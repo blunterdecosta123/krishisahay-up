@@ -41,15 +41,6 @@ function renderAlerts(filter='All',top=false){
   });
 }
 let severityFilterValue='all';
-function syncQuickCropChips(){
-  const selected=document.getElementById('crop')?.value;
-  document.querySelectorAll('.quick-chip[data-crop-pick]').forEach(chip=>{
-    const key=chip.dataset.cropPick;
-    const exists=availableCrops.some(item=>item.key===key);
-    chip.hidden=availableCrops.length>0&&!exists;
-    chip.classList.toggle('active',key===selected);
-  });
-}
 function renderDistricts(){
   const selectedFilter=document.getElementById('alertFilter')?.value||'All';
   const severityEl=document.getElementById('severityFilter');
@@ -98,7 +89,7 @@ function renderAdvisory(){
   const cropEl=document.getElementById('crop'),districtEl=document.getElementById('district'),qtyField=document.getElementById('qty');
   const crop=cropEl.value,district=districtEl.value;
   const qty=qtyField.value?Math.max(1,Math.min(200,Number(qtyField.value)||1)):null;if(qty&&qtyField.value!==String(qty))qtyField.value=qty;
-  syncQuickCropChips();syncCustomSelect(cropEl);syncCustomSelect(districtEl);
+  syncCustomSelect(cropEl);syncCustomSelect(districtEl);
   document.getElementById('resultTitle').textContent=qty?`${cropLabel(crop)} · ${qty} quintal${qty===1?'':'s'}`:'No advisory yet';
   document.getElementById('resultLocation').textContent=`${district}, Uttar Pradesh`;
   const readyBadge=document.getElementById('resultReadyBadge');
@@ -296,11 +287,6 @@ if(severityFilterEl)severityFilterEl.addEventListener('change',event=>{
   renderDistricts();
   renderAlerts(document.getElementById('alertFilter')?.value||'All');
 });
-document.querySelectorAll('.quick-chip[data-crop-pick]').forEach(chip=>chip.addEventListener('click',()=>{
-  const key=chip.dataset.cropPick,cropSelect=document.getElementById('crop');
-  if(!availableCrops.some(item=>item.key===key)){showToast(`${cropLabel(key)} has no imported records yet.`);return;}
-  cropSelect.value=key;lastAdvisory=null;renderAdvisory();renderTrend(key);
-}));
 document.getElementById('trendCropSelect').addEventListener('change',event=>{const next=event.target.value;document.getElementById('crop').value=next;lastAdvisory=null;renderAdvisory();renderTrend(next,true);});
 document.getElementById('syncButton').addEventListener('click',async()=>{const button=document.getElementById('syncButton');button.disabled=true;try{await refreshConsole();showToast('Feed status refreshed.');}catch(error){showToast('Could not reach market data status.');}finally{button.disabled=false;}});
 document.getElementById('exportCsv').addEventListener('click',()=>{if(!currentAlerts.length){showToast('There are no verified alerts to export.');return;}const rows=[['District','Crop','Mandi','Modal price (INR/q)','Official reference (INR/q)','Gap %','Severity','Reporting date','Source'],...currentAlerts.map(a=>[a.district,a.crop,a.market,a.modal_price_inr_per_quintal,a.reference_floor_inr_per_quintal,a.gap_pct,a.severity,a.reported_on,a.source])];const csv=rows.map(row=>row.map(value=>{let text=String(value??'');if(/^[=+@\-]/.test(text))text=`'${text}`;return `"${text.replaceAll('"','""')}"`;}).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krishisahay-up-verified-alerts.csv';a.click();URL.revokeObjectURL(url);showToast('Verified alert summary exported.');});
@@ -311,7 +297,6 @@ function populateOfficialOptions(options){
   replaceOptions(document.getElementById('crop'),availableCrops,'potato');
   replaceOptions(document.getElementById('trendCropSelect'),availableCrops,document.getElementById('crop').value||'potato');
   replaceOptions(document.getElementById('district'),availableDistricts,'Barabanki');
-  syncQuickCropChips();
   const filter=document.getElementById('alertFilter'),current=filter.value;filter.replaceChildren();const all=document.createElement('option');all.value='All';all.textContent='All districts';filter.appendChild(all);availableDistricts.forEach(item=>{const option=document.createElement('option');option.value=item.key;option.textContent=item.label;filter.appendChild(option);});filter.value=availableDistricts.some(item=>item.key===current)?current:'All';
   syncAllCustomSelects();
 }

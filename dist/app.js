@@ -463,6 +463,14 @@ async function startVoiceCapture(){
   }catch(error){stopVoiceCapture(error.name==='NotAllowedError'?'Microphone access is blocked. Allow microphone access for this site, or type the query.':'Microphone could not start. Check your device permissions, or type the query.',false);showToast(voiceStatus.textContent);}
 }
 voiceButton.addEventListener('click',()=>{if(voiceButton.classList.contains('listening'))stopVoiceCapture('Microphone stopped. You can edit the transcript.');else startVoiceCapture();});
+const queryText=document.getElementById('queryText');
+queryText.addEventListener('input',()=>{
+  const typedText=queryText.value.trim();
+  clearTimeout(transcriptExtractionTimer);
+  if(!typedText){transcriptExtractionVersion+=1;return;}
+  voiceStatus.textContent='Reading typed request · filling recognised crop, quantity and district…';
+  queueTranscriptExtraction(typedText);
+});
 
 ['crop','district','alertFilter','severityFilter','trendCropSelect'].forEach(id=>enhanceSelect(document.getElementById(id)));
 renderTopAlerts();renderAlerts();renderDistricts();renderAdvisory();refreshConsole();

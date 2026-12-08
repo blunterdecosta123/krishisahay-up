@@ -358,13 +358,82 @@ def arrival_informed_forecast(rows: list[dict], horizon_days: int = 7) -> dict:
     }
 
 
-def forecast_price_series(rows: list[dict], *, horizon_days: int = 4) -> list[dict]:
-    """Return a plot-ready forecast only when every displayed day passes validation."""
+def _recent_price_only_forecast(rows: list[dict], horizon_days: int) -> dict:
+    """Project a few days from consecutive official prices, for chart context only.
+
+    This deliberately does *not* power a selling recommendation.  It gives the
+    chart a small, clearly labelled continuation when we have enough recent
+    price reports but not enough stable arrival data for the validated model.
+    """
+    by_day: dict[str, list[float]] = {}
+    for row in rows:
+        try:
+            day = date.fromisoformat(str(row["arrival_date"]))
+            price = float(row["modal_price"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if price > 0:
+            by_day.setdefault(day.isoformat(), []).append(price)
+    daily = [(date.fromisoformat(day), sum(values) / len(values)) for day, values in sorted(by_day.items())]
+    if not daily:
+        return {"available": False, "reason": "No dated official price reports are available."}
+
+    # A multi-month reporting gap must not be treated as adjacent training
+    # observations.  Use only the current uninterrupted run of daily reports.
+    recent = [daily[-1]]
+    for item in reversed(daily[:-1]):
+        if (recent[-1][0] - item[0]).days != 1:
+            break
+        recent.append(item)
+    recent.reverse()
+    if len(recent) < 10:
+        return {
+            "available": False,
+            "reason": "At least 10 consecutive dated official reports are required for a chart projection.",
+            "observations": len(recent),
+        }
+    window = recent[-min(14, len(recent)):]
+    x_mean = (len(window) - 1) / 2
+    y_mean = sum(price for _, price in window) / len(window)
+    denominator = sum((index - x_mean) ** 2 for index in range(len(window)))
+    slope = 0.0 if denominator <= 1e-9 else sum(
+        (index - x_mean) * (price - y_mean) for index, (_, price) in enumerate(window)
+    ) / denominator
+    # Damp the straight-line trend: the result is a visual planning estimate,
+    # not a claim that a buyer will offer this price.
+    estimate = max(0.0, window[-1][1] + slope * horizon_days * 0.5)
+    residuals = [abs(price - (y_mean + slope * (index - x_mean))) for index, (_, price) in enumerate(window)]
+    margin = max(25.0, (sum(residuals) / len(residuals)) * 1.65)
+    return {
+        "available": True,
+        "method": "recent_official_price_trend",
+        "confidence": "low",
+        "as_of": window[-1][0].isoformat(),
+        "price_inr_per_quintal": _round_cash(estimate),
+        "range_inr_per_quintal": {
+            "low": _round_cash(max(0, estimate - margin)),
+            "high": _round_cash(estimate + margin),
+        },
+        "observations": len(window),
+        "disclaimer": "Experimental 1–3 day chart projection based only on the most recent consecutive imported official prices. It is not a buyer quote or a sell/hold recommendation.",
+    }
+
+
+def forecast_price_series(rows: list[dict], *, horizon_days: int = 3) -> list[dict]:
+    """Return a short, plot-ready forecast from official observations only.
+
+    Prefer the validated arrival-aware ensemble.  If that stricter model has
+    insufficient quality, show a low-confidence, price-only chart projection
+    only when there are ten consecutive official daily reports.  The fallback
+    is intentionally isolated from farmer-facing selling-timing advice.
+    """
     if horizon_days < 1 or horizon_days > 7:
         raise ValueError("horizon_days must be between 1 and 7")
     predictions = [arrival_informed_forecast(rows, horizon_days=day) for day in range(1, horizon_days + 1)]
     if any(not item.get("available") or item.get("confidence") != "moderate" for item in predictions):
-        return []
+        predictions = [_recent_price_only_forecast(rows, day) for day in range(1, horizon_days + 1)]
+        if any(not item.get("available") for item in predictions):
+            return []
     try:
         start = date.fromisoformat(str(predictions[0]["as_of"]))
     except (KeyError, TypeError, ValueError):

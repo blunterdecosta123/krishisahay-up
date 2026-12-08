@@ -284,9 +284,19 @@ class MarketDataTests(unittest.TestCase):
                 "range_inr_per_quintal": {"low": 980, "high": 1080}, "method": "backtested_arrival_trend_ensemble",
             }
         with patch("advisory.arrival_informed_forecast", side_effect=lambda _rows, horizon_days: candidate(horizon_days)):
-            series = forecast_price_series(rows, horizon_days=4)
-        self.assertEqual([item["forecast_for"] for item in series], ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"])
-        self.assertEqual(series[-1]["modal_price_inr_per_quintal"], 1040)
+            series = forecast_price_series(rows, horizon_days=3)
+        self.assertEqual([item["forecast_for"] for item in series], ["2026-12-07", "2026-12-08", "2026-12-09"])
+        self.assertEqual(series[-1]["modal_price_inr_per_quintal"], 1030)
+
+    def test_forecast_plot_series_can_use_recent_consecutive_prices_only(self):
+        rows = [
+            {"arrival_date": f"2026-12-{day:02d}", "modal_price": 1000 + day * 10}
+            for day in range(1, 13)
+        ]
+        series = forecast_price_series(rows, horizon_days=3)
+        self.assertEqual(len(series), 3)
+        self.assertEqual(series[0]["method"], "recent_official_price_trend")
+        self.assertEqual(series[0]["confidence"], "low")
 
     def test_channel_reply_speaks_the_validated_wait_window_after_the_mandi_quote(self):
         advisory = {

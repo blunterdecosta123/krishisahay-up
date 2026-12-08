@@ -105,7 +105,7 @@ async function renderTrend(crop,toast=false){
   document.querySelector('.trend-status').textContent='Loading imported history…';document.querySelector('.trend-change').textContent='N/A';document.querySelector('.trend-sub').textContent='Historical price movement is not a forecast.';
   const chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty'),tooltip=document.getElementById('chartTooltip');
   chartArea.classList.remove('chart-unavailable');emptyState.hidden=true;if(tooltip)tooltip.hidden=true;
-  document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.arrival-line').setAttribute('d','');
+  document.querySelector('.chart-line').setAttribute('d','');document.querySelector('.chart-fill').setAttribute('d','');document.querySelector('.chart-forecast-line').setAttribute('d','');document.querySelector('.chart-forecast-line').removeAttribute('marker-end');document.querySelector('.arrival-line').setAttribute('d','');
   const dotsGroup=document.querySelector('.chart-dots');if(dotsGroup)dotsGroup.replaceChildren();
   const yAxis=document.querySelector('.chart-y');if(yAxis)yAxis.replaceChildren();
   const apiBase=getApiBase();if(!apiBase){document.querySelector('.trend-status').textContent='Official history unavailable';return;}
@@ -115,7 +115,7 @@ async function renderTrend(crop,toast=false){
 function applyTrend(trend,forecast=null,forecastSeries=[]){
   document.querySelector('.trend-status').textContent=trend.label;
   document.querySelector('.trend-change').textContent=trend.delta_pct==null?'N/A':`${trend.delta_pct>0?'+':''}${trend.delta_pct}%`;
-  document.querySelector('.trend-sub').textContent=forecastSeries.length?`Brown: imported official history. Green dashed: validated ${forecastSeries.length}-day planning forecast (${forecastSeries[0].confidence} confidence; not a sell/hold call).`:forecast?.available?`Arrival-informed signal passed the model gate, but the short forecast plot is unavailable.`:'Imported price movement only · forecast appears only after enough official reports pass validation.';
+  document.querySelector('.trend-sub').textContent=forecastSeries.length?`Brown: imported official history. Green arrow: ${forecastSeries.length}-day ${forecastSeries[0].confidence}-confidence projection from official reports only; not a sell/hold call.`:forecast?.available?`Arrival-informed signal passed the model gate, but the short forecast plot is unavailable.`:'Imported price movement only · projection appears after enough consecutive official reports.';
 }
 function drawPriceHistory(series,forecastSeries=[]){
   const line=document.querySelector('.chart-line'),fill=document.querySelector('.chart-fill'),forecastLine=document.querySelector('.chart-forecast-line'),chartArea=document.querySelector('.chart-area'),emptyState=document.querySelector('.chart-empty'),dotsGroup=document.querySelector('.chart-dots'),yAxis=document.querySelector('.chart-y'),tooltip=document.getElementById('chartTooltip');
@@ -127,7 +127,7 @@ function drawPriceHistory(series,forecastSeries=[]){
   const historic=series.map((item,index)=>({x:Math.round(index*historyWidth/(series.length-1)),y:Math.round(145-(Number(item.modal_price_inr_per_quintal)-low)/span*120),item,price:Number(item.modal_price_inr_per_quintal),forecast:false}));
   const projected=forecasts.map((item,index)=>({x:Math.round(historyWidth+(index+1)*(600-historyWidth)/forecasts.length),y:Math.round(145-(Number(item.modal_price_inr_per_quintal)-low)/span*120),item,price:Number(item.modal_price_inr_per_quintal),forecast:true}));
   const historicPath=`M ${historic.map(c=>`${c.x},${c.y}`).join(' L ')}`;line.setAttribute('d',historicPath);fill.setAttribute('d',`${historicPath} L ${historyWidth},165 L 0,165 Z`);
-  if(projected.length){forecastLine.setAttribute('d',`M ${historic.at(-1).x},${historic.at(-1).y} L ${projected.map(c=>`${c.x},${c.y}`).join(' L ')}`);}
+  if(projected.length){forecastLine.setAttribute('d',`M ${historic.at(-1).x},${historic.at(-1).y} L ${projected.map(c=>`${c.x},${c.y}`).join(' L ')}`);forecastLine.setAttribute('marker-end','url(#forecastArrow)');}
   if(dotsGroup){
     [...historic,...projected].forEach(c=>{
       const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');
@@ -137,7 +137,7 @@ function drawPriceHistory(series,forecastSeries=[]){
       const hideTip=()=>{if(tooltip)tooltip.hidden=true;};circle.addEventListener('mouseenter',showTip);circle.addEventListener('focus',showTip);circle.addEventListener('mouseleave',hideTip);circle.addEventListener('blur',hideTip);dotsGroup.appendChild(circle);
     });
   }
-  document.querySelector('.chart-legend span').textContent=forecasts.length?`${series.length} dated official reports (brown) · ${forecasts.length}-day validated forecast (green dashed)`:`${series.length} dated official reports · ${series[0].reported_on} to ${series.at(-1).reported_on}`;
+  document.querySelector('.chart-legend span').textContent=forecasts.length?`${series.length} dated official reports (brown) · ${forecasts.length}-day projection (green arrow)`:`${series.length} dated official reports · ${series[0].reported_on} to ${series.at(-1).reported_on}`;
 }
 function activateView(name){
   const titles={overview:'Overview',advisory:'Live advisory',distress:'Distress alerts',freshness:'Data freshness'};

@@ -480,7 +480,7 @@ async def market_history(commodity: str):
         daily.setdefault(row["arrival_date"], []).append(float(row["modal_price"]))
     series = [{"reported_on": day, "modal_price_inr_per_quintal": round(sum(prices) / len(prices), 2)} for day, prices in sorted(daily.items())]
     forecast = arrival_informed_forecast(rows)
-    forecast_series = forecast_price_series(rows, horizon_days=4)
+    forecast_series = forecast_price_series(rows, horizon_days=3)
     trend = _observed_price_trend(rows)
     trend["forecast_available"] = bool(forecast.get("available"))
     return {"crop": commodity, "series": series, "forecast_series": forecast_series, "trend": trend, "arrival_forecast": forecast, "history_window_days": history_days, "source_rows": len(rows), "source": "Agmarknet 2.0 imported UP observations", "forecast_available": bool(forecast.get("available"))}

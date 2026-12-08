@@ -8,6 +8,7 @@ import sqlite3
 import hashlib
 import json
 import re
+from functools import lru_cache
 from datetime import date, datetime, time, timezone, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ AGMARKNET_API_ROOT = "https://api.agmarknet.gov.in/v1/dashboard-data/"
 AGMARKNET_UP_STATE_ID = 34
 UP_NAMES = {"uttar pradesh", "up"}
 IST = ZoneInfo("Asia/Kolkata")
+SNAPSHOT_CROP_KEYS = {"potato", "wheat", "paddy", "mustard", "onion"}
 CROP_ALIASES = {
     "potato": "potato", "aloo": "potato", "आलू": "potato",
     "wheat": "wheat", "gehu": "wheat", "गेहूं": "wheat",
@@ -59,6 +61,27 @@ def crop_key_for(commodity: str) -> str:
 def database_path() -> Path:
     configured = os.getenv("MARKET_DB_PATH")
     return Path(configured) if configured else Path(__file__).resolve().parent / "data" / "market.db"
+
+
+@lru_cache(maxsize=1)
+def _bundled_history_snapshot() -> list[dict[str, Any]]:
+    """Load the versioned, compact history asset once per application process."""
+    path = Path(__file__).resolve().parent / "seed" / "market_history.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    points = payload.get("points") if isinstance(payload, dict) else None
+    return [point for point in points if isinstance(point, dict)] if isinstance(points, list) else []
+
+
+def _bundled_history_rows(crop_key: str, earliest: int) -> list[dict[str, Any]]:
+    return [
+        point for point in _bundled_history_snapshot()
+        if point.get("crop_key") == crop_key
+        and isinstance(point.get("arrival_date"), str)
+        and _record_score(point["arrival_date"]) >= earliest
+    ]
 
 
 REDIS_PREFIX = "krishisahay:market:v1"
@@ -547,8 +570,12 @@ def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict
     days = forecast_history_days() if days is None else max(1, min(int(days), 365))
     if _use_redis_store():
         earliest = (datetime.now(IST).date().toordinal() - int(days))
+        # The deployed snapshot covers long history. Redis is consulted only
+        # for the recent detail window, avoiding a full raw-history read on
+        # every chart request.
+        recent_earliest = max(earliest, datetime.now(IST).date().toordinal() - 14)
         record_ids = _redis_commands([[
-            "ZRANGEBYSCORE", _redis_key("crop", crop_key), str(earliest), "+inf",
+            "ZRANGEBYSCORE", _redis_key("crop", crop_key), str(recent_earliest), "+inf",
         ]])[0]
         rows = _redis_rows(record_ids if isinstance(record_ids, list) else [])
         detailed = [{
@@ -557,7 +584,12 @@ def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict
             "arrival_tonnes": row.get("arrival_tonnes"), "source": row["source"],
         } for row in rows]
         detailed_dates = {row["arrival_date"] for row in detailed}
-        return detailed + [row for row in _redis_history_summaries(crop_key, earliest) if row["arrival_date"] not in detailed_dates]
+        summarized = _redis_history_summaries(crop_key, earliest)
+        summary_dates = {row["arrival_date"] for row in summarized}
+        return detailed + summarized + [
+            row for row in _bundled_history_rows(crop_key, earliest)
+            if row["arrival_date"] not in detailed_dates and row["arrival_date"] not in summary_dates
+        ]
     conn = _connect()
     try:
         rows = conn.execute(
@@ -565,7 +597,16 @@ def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict
             "FROM mandi_prices WHERE crop_key=? AND arrival_date >= date('now', ?) ORDER BY arrival_date, market COLLATE NOCASE",
             (crop_key, f"-{int(days)} days"),
         ).fetchall()
-        return [dict(row) for row in rows]
+        detailed = [dict(row) for row in rows]
+        # Keep local development behaviour consistent with the Redis-backed
+        # deployment: recent detailed imports take precedence, while the
+        # compact bundled snapshot fills older dates without duplicating them.
+        earliest = datetime.now(IST).date().toordinal() - int(days)
+        detailed_dates = {str(row["arrival_date"]) for row in detailed}
+        return detailed + [
+            row for row in _bundled_history_rows(crop_key, earliest)
+            if row["arrival_date"] not in detailed_dates
+        ]
     finally:
         conn.close()
 

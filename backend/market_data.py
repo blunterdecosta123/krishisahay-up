@@ -484,9 +484,12 @@ def latest_pilot_market_prices(crop_key: str, *, limit: int = 100) -> list[dict[
 def forecast_history_days() -> int:
     """Number of official reporting dates retained for model-quality checks."""
     try:
-        return max(30, min(int(os.getenv("FORECAST_HISTORY_DAYS", "90")), 365))
+        # The deployed service may predate the Render Blueprint environment
+        # variables. Keep the product's intended one-year history even when
+        # that setting has not yet been explicitly added in the dashboard.
+        return max(30, min(int(os.getenv("FORECAST_HISTORY_DAYS", "365")), 365))
     except ValueError:
-        return 90
+        return 365
 
 
 def market_price_history(crop_key: str, *, days: int | None = None) -> list[dict[str, Any]]:
